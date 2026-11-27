@@ -14,6 +14,22 @@ import {
   writer,
 } from "./format.ts";
 import { changedFiles } from "./git.ts";
+import { fitHelp } from "./help.ts";
+import {
+  ASCII_GLYPHS,
+  handleInterrupt,
+  type Look,
+  UNICODE_GLYPHS,
+  wantsAscii,
+  wantsRedraw,
+} from "./live.ts";
+import {
+  createPaint,
+  PLAIN,
+  plural,
+  SEPARATOR,
+  wantsColor,
+} from "./terminal.ts";
 import type {
   Baseline,
   Checker,
@@ -126,7 +142,8 @@ class UsageError extends Error {
 async function run(argv: string[]): Promise<0 | 1> {
   const { values, rest } = parse(argv);
   if (values.help) {
-    console.log(HELP);
+    const { stdout } = process;
+    console.log(fitHelp(HELP, stdout.isTTY === true, stdout.columns));
     return 0;
   }
   if (values.version) {
@@ -156,7 +173,8 @@ async function run(argv: string[]): Promise<0 | 1> {
       );
     }
   }
-  const { format, agentVariable } = formatOf(values.output);
+  const env = process.env;
+  const { format, agentVariable } = formatOf(values.output, env);
   if (agentVariable) {
     process.stderr.write(
       `svelte-typecheck: ${agentVariable} is set, so --output agent; pass --output or set SVELTE_TYPECHECK_OUTPUT for another.\n`,
@@ -178,9 +196,13 @@ async function run(argv: string[]): Promise<0 | 1> {
   const errorsOnly = values.threshold === "error";
   const failOnWarnings = values["fail-on-warnings"];
 
+  // Kept so the line Ctrl-C leaves in --watch says what the last run
+  // found, since its report is already on screen.
+  const last: { run?: LastRun } = {};
   /** Prints a run as svelte-check does and returns its exit code. */
   const report = (result: TypecheckResult | Error, watching: boolean) => {
     if (result instanceof Error) {
+      last.run = "failed";
       out.failure(
         result instanceof EmitError
           ? new Error(
@@ -210,6 +232,7 @@ async function run(argv: string[]): Promise<0 | 1> {
     for (const f of result.failed)
       out.failure(new Error(`${f.file}: failed to parse: ${f.message}`));
     const summary = summarize(shown, result.components);
+    last.run = summary;
     if (known?.known)
       out.note(`${known.known} more in the baseline, not shown`);
     if (known?.fixed)
@@ -230,7 +253,15 @@ async function run(argv: string[]): Promise<0 | 1> {
   };
 
   if (values.watch) {
-    watch(options, (result) => report(result, true));
+    const stop = watch(options, (result) => report(result, true));
+    stopOnInterrupt(
+      () => {
+        stop();
+        return last.run;
+      },
+      colorFlag(values.color, values["no-color"]),
+      env,
+    );
     return new Promise(() => {});
   }
   try {
@@ -238,6 +269,62 @@ async function run(argv: string[]): Promise<0 | 1> {
   } catch (error) {
     return report(errorOf(error), false);
   }
+}
+
+// `failed` when the last run couldn't check, since it has no counts.
+type LastRun = ReturnType<typeof summarize> | "failed";
+
+// Ctrl-C in --watch: the last run's result is already on screen, so it
+// stops the watch, prints one line, what that run found, in place of the
+// `^C`, and exits 130.
+function stopOnInterrupt(
+  stop: () => LastRun | undefined,
+  forced: boolean | undefined,
+  env: Record<string, string | undefined>,
+) {
+  const { stderr } = process;
+  const agent = agentVariableOf(env) !== undefined;
+  const terminal = stderr.isTTY === true;
+  const erases = wantsRedraw(terminal, env, agent);
+  const look: Look = {
+    paint: wantsColor(forced, terminal, env, agent) ? createPaint() : PLAIN,
+    glyphs: wantsAscii(env) ? ASCII_GLYPHS : UNICODE_GLYPHS,
+    columns: stderr.columns || 80,
+  };
+  handleInterrupt({
+    process,
+    write: (text) => stderr.write(text),
+    terminal: erases,
+    onStop: () => {
+      // Without the erase, the line needs its own start, since the
+      // terminal's ^C echo ends the line before.
+      const lead = terminal && !erases ? "\n" : "";
+      stderr.write(`${lead}${stopLine(look, stop())}\n`);
+    },
+  });
+}
+
+function stopLine(look: Look, run: LastRun | undefined): string {
+  const { paint, glyphs } = look;
+  const line = (mark: string, detail: string) =>
+    `${mark} Stopped watching${paint.dim(`${SEPARATOR}${detail}`)}`;
+  if (run === undefined)
+    return line(paint.dim(glyphs.skipped), "the first check hadn't finished");
+  if (run === "failed")
+    return line(paint.bad(glyphs.failed), "the last check failed");
+  const { errors, warnings, files, filesWithProblems } = run;
+  if (errors + warnings === 0)
+    return line(
+      paint.good(glyphs.done),
+      `no errors or warnings in ${plural(files, "component")}`,
+    );
+  const found = [
+    ...(errors > 0 ? [plural(errors, "error")] : []),
+    ...(warnings > 0 ? [plural(warnings, "warning")] : []),
+  ].join(" and ");
+  const mark =
+    errors > 0 ? paint.bad(glyphs.failed) : paint.warn(glyphs.failed);
+  return line(mark, `${found} in ${plural(filesWithProblems, "file")}`);
 }
 
 const SOURCES: readonly DiagnosticSource[] = ["js", "svelte", "css"];
@@ -314,23 +401,33 @@ export const AGENT_ENV: string[] = [
   "CODEX_THREAD_ID",
 ];
 
+// Empty or `0` is how a person says they're not an agent, so either
+// counts as unset.
+function agentVariableOf(
+  env: Record<string, string | undefined>,
+): string | undefined {
+  return AGENT_ENV.find((name) => {
+    const value = env[name];
+    return value !== undefined && value !== "" && value !== "0";
+  });
+}
+
 /**
  * svelte-check's default, human-verbose, or agent when an `AGENT_ENV`
  * variable is set to a value other than empty or `0`, as `bun check`
  * reads its own.
  */
-function formatOf(output: string | undefined): {
+function formatOf(
+  output: string | undefined,
+  env: Record<string, string | undefined>,
+): {
   format: OutputFormat;
   agentVariable?: string;
 } {
-  const env = process.env;
   const given = output ?? env.SVELTE_TYPECHECK_OUTPUT;
   const format = OUTPUT_FORMATS.find((f) => f === given);
   if (format) return { format };
-  const agentVariable = AGENT_ENV.find((name) => {
-    const value = env[name];
-    return value !== undefined && value !== "" && value !== "0";
-  });
+  const agentVariable = agentVariableOf(env);
   return agentVariable
     ? { format: "agent", agentVariable }
     : { format: "human-verbose" };

@@ -7,6 +7,8 @@ It exits 0 when the check passes, 1 on an error
 (or a warning with `--fail-on-warnings`), and 2 when called wrong:
 an unknown option, a missing or bad value,
 or flags that don't go together.
+Ctrl-C stops `--watch` with one line, what the last check found,
+and exit 130.
 A usage error is one line on stderr that names the nearest
 option:
 `svelte-typecheck: unknown option --hlep (did you mean --help?)`.
