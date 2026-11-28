@@ -14,7 +14,6 @@ import {
   writer,
 } from "./format.ts";
 import { changedFiles } from "./git.ts";
-import { fitHelp } from "./help.ts";
 import {
   ASCII_GLYPHS,
   handleInterrupt,
@@ -25,6 +24,7 @@ import {
 } from "./live.ts";
 import {
   createPaint,
+  fitHelp,
   PLAIN,
   plural,
   SEPARATOR,
@@ -143,7 +143,9 @@ async function run(argv: string[]): Promise<0 | 1> {
   const { values, rest } = parse(argv);
   if (values.help) {
     const { stdout } = process;
-    console.log(fitHelp(HELP, stdout.isTTY === true, stdout.columns));
+    console.log(
+      fitHelp(HELP, stdout.isTTY === true, stdout.columns, { words: "keep" }),
+    );
     return 0;
   }
   if (values.version) {
@@ -295,11 +297,11 @@ function stopOnInterrupt(
     process,
     write: (text) => stderr.write(text),
     terminal: erases,
+    // Without the erase, the line needs its own start, since the
+    // terminal's ^C echo ends the line before.
+    echo: erases ? "erase" : terminal ? "newline" : "keep",
     onStop: () => {
-      // Without the erase, the line needs its own start, since the
-      // terminal's ^C echo ends the line before.
-      const lead = terminal && !erases ? "\n" : "";
-      stderr.write(`${lead}${stopLine(look, stop())}\n`);
+      stderr.write(`${stopLine(look, stop())}\n`);
     },
   });
 }
