@@ -377,12 +377,3 @@ export function pageMapOf(page: Page): PageMap {
     },
   };
 }
-
-// A message from code the page doesn't have, which says so on its first
-// line, where every format shows it.
-export function inGeneratedCode(message: string): string {
-  const end = message.indexOf("\n");
-  return end === -1
-    ? `${message} (in generated code)`
-    : `${message.slice(0, end)} (in generated code)${message.slice(end)}`;
-}

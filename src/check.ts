@@ -47,13 +47,9 @@ import { glob } from "./glob.ts";
 import { limited } from "./limit.ts";
 import { lockOutDir } from "./lock.ts";
 import { createLocator, type Output } from "./output.ts";
-import {
-  inGeneratedCode,
-  openPages,
-  type Page,
-  type PageMap,
-  pageMapOf,
-} from "./pages.ts";
+// Only the types: the module loads with --pages alone, so a check without
+// it parses none of it.
+import type { Page, PageMap } from "./pages.ts";
 import {
   asTypeScriptPath,
   byFolder,
@@ -646,6 +642,15 @@ function kitMajor(root: string): number {
   }
 }
 
+// The message for an error in code the page doesn't have: here, not in
+// pages.ts, so a check without --pages never loads that module.
+function inGeneratedCode(message: string): string {
+  const end = message.indexOf("\n");
+  return end === -1
+    ? `${message} (in generated code)`
+    : `${message.slice(0, end)} (in generated code)${message.slice(end)}`;
+}
+
 // A diagnostic at an offset in a page's component: at its line in the
 // page, or at the page, flagged, in code the page doesn't have.
 function atPage(
@@ -823,8 +828,9 @@ async function typecheckIn(
     : undefined;
   // Pages, found once the config's extensions are known: from the last
   // run's cache of them, so a warm run never loads the config.
-  const pageSet = options.pages
-    ? await openPages({
+  const pagesModule = options.pages ? await import("./pages.ts") : undefined;
+  const pageSet = pagesModule
+    ? await pagesModule.openPages({
         outDir,
         incremental,
         fingerprint: JSON.stringify([
@@ -1448,7 +1454,9 @@ async function typecheckIn(
         });
         continue;
       }
-      const map = pageMapOf(page);
+      // A page exists only with --pages, when the module is loaded.
+      const map = pagesModule?.pageMapOf(page);
+      if (!map) continue;
       const genFrom = join(genDir, relative(root, dirname(path)));
       const emitPage = () =>
         emit(page.code, {
