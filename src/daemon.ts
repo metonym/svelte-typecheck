@@ -22,17 +22,14 @@ import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { configFingerprint } from "./config.ts";
+import { DAEMON_ENV, SERVE } from "./main.ts";
 import { codeOf, ownWrite } from "./unknown.ts";
 
-/** Turns `--daemon` on for every run, as the flag does. */
-const ENABLE = "SVELTE_TYPECHECK_DAEMON";
 /** Seconds a daemon waits for its next run before it exits. */
 const IDLE = "SVELTE_TYPECHECK_DAEMON_IDLE";
 /** The folder of the daemons' sockets and logs, for tests. */
 const DIR = "SVELTE_TYPECHECK_DAEMON_DIR";
 const DEFAULT_IDLE_SECONDS = 600;
-/** A daemon's own argument, before its socket. */
-export const SERVE = "--serve-daemon";
 /** How long a client waits for a daemon it started to listen. */
 const START_MS = 10_000;
 const LOCKFILES = [
@@ -69,41 +66,6 @@ type Reply =
   | { stale: true }
   | { status: Status }
   | { stopped: true };
-
-const truthy = (value: string | undefined) =>
-  value !== undefined && value !== "" && value !== "0" && value !== "false";
-
-/**
- * Whether a run goes to a daemon: `--daemon` or `SVELTE_TYPECHECK_DAEMON`,
- * but not with `--no-daemon`, `--watch` (a process kept alive already) or
- * on CI, where a machine runs once and a daemon would only linger. Never
- * for a daemon itself, which would start another, and that one another.
- */
-export function wantsDaemon(
-  argv: string[],
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  if (argv[0] === SERVE) return false;
-  const own = ownArguments(argv);
-  if (own.includes("--no-daemon") || own.includes("--watch")) return false;
-  if (truthy(env.CI)) return false;
-  return own.includes("--daemon") || truthy(env[ENABLE]);
-}
-
-/** svelte-typecheck's arguments: those before `--`, the checker's after. */
-const ownArguments = (argv: string[]) => {
-  const end = argv.indexOf("--");
-  return end === -1 ? argv : argv.slice(0, end);
-};
-
-/** The arguments without the daemon's own flags, as the run takes them. */
-export const runArguments = (argv: string[]): string[] => {
-  const own = ownArguments(argv);
-  return [
-    ...own.filter((arg) => arg !== "--daemon" && arg !== "--no-daemon"),
-    ...argv.slice(own.length),
-  ];
-};
 
 /** The CLI that runs, and when it was built: a daemon serves only its own. */
 function buildKey(): string {
@@ -201,7 +163,7 @@ const pause = () => new Promise((wait) => setTimeout(wait, 20));
 async function start(socket: string): Promise<Status> {
   // Without what turns the daemon on: a daemon never hands its runs on.
   const env = { ...process.env };
-  delete env[ENABLE];
+  delete env[DAEMON_ENV];
   spawn(process.execPath, [process.argv[1] ?? "", SERVE, socket], {
     cwd: process.cwd(),
     detached: true,
