@@ -23,8 +23,10 @@ import {
   wantsRedraw,
 } from "./live.ts";
 import {
+  agentVariableOf,
   createPaint,
   fitHelp,
+  isAgent,
   PLAIN,
   plural,
   SEPARATOR,
@@ -285,7 +287,7 @@ function stopOnInterrupt(
   env: Record<string, string | undefined>,
 ) {
   const { stderr } = process;
-  const agent = agentVariableOf(env) !== undefined;
+  const agent = isAgent(env);
   const terminal = stderr.isTTY === true;
   const erases = wantsRedraw(terminal, env, agent);
   const look: Look = {
@@ -388,30 +390,6 @@ function optionsOf(
 export function cliOptions(argv: string[]): TypecheckOptions {
   const { values, rest } = parse(argv);
   return optionsOf(values, rest);
-}
-
-/**
- * Set by a coding agent: `AGENT` and `CLAUDECODE`, which `bun check`
- * reads; `AI_AGENT`, the shared name; and `CODEX_CI` and
- * `CODEX_THREAD_ID`, which Codex sets.
- */
-export const AGENT_ENV: string[] = [
-  "AGENT",
-  "AI_AGENT",
-  "CLAUDECODE",
-  "CODEX_CI",
-  "CODEX_THREAD_ID",
-];
-
-// Empty or `0` is how a person says they're not an agent, so either
-// counts as unset.
-function agentVariableOf(
-  env: Record<string, string | undefined>,
-): string | undefined {
-  return AGENT_ENV.find((name) => {
-    const value = env[name];
-    return value !== undefined && value !== "" && value !== "0";
-  });
 }
 
 /**
