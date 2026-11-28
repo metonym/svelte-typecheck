@@ -162,20 +162,34 @@ function codeDescriptionOf(d: Diagnostic): { href: string } | undefined {
 interface Summary {
   /** Files checked. */
   files: number;
+  // With `--pages`, the pages among them, counted apart.
+  pages?: number | undefined;
   errors: number;
   warnings: number;
   filesWithProblems: number;
 }
 
-export function summarize(diagnostics: Diagnostic[], files: number): Summary {
+export function summarize(
+  diagnostics: Diagnostic[],
+  files: number,
+  pages?: number,
+): Summary {
   const errors = diagnostics.filter((d) => d.severity === "error").length;
   return {
     files,
+    ...(pages === undefined ? {} : { pages }),
     errors,
     warnings: diagnostics.length - errors,
     filesWithProblems: new Set(diagnostics.map((d) => d.file)).size,
   };
 }
+
+// What a run checked: `12 components and 3 pages`, with pages only, so a
+// run without `--pages` reads as before.
+const checkedOf = (summary: Summary) =>
+  summary.pages === undefined
+    ? plural(summary.files, "component")
+    : `${plural(summary.files, "component")} and ${plural(summary.pages, "page")}`;
 
 const DRIVE = /^[A-Z]:/;
 
@@ -197,7 +211,10 @@ function humanSummary(
 ) {
   const { errors, warnings, filesWithProblems } = summary;
   if (filesWithProblems) write("====================================\n");
-  const message = `svelte-typecheck found ${errors} ${errors === 1 ? "error" : "errors"} and ${warnings} ${warnings === 1 ? "warning" : "warnings"}${filesWithProblems ? ` in ${filesWithProblems} ${filesWithProblems === 1 ? "file" : "files"}` : ""}\n`;
+  // svelte-check's line, and what was checked only with pages.
+  const checked =
+    summary.pages === undefined ? "" : `, checked ${checkedOf(summary)}`;
+  const message = `svelte-typecheck found ${errors} ${errors === 1 ? "error" : "errors"} and ${warnings} ${warnings === 1 ? "warning" : "warnings"}${filesWithProblems ? ` in ${filesWithProblems} ${filesWithProblems === 1 ? "file" : "files"}` : ""}${checked}\n`;
   if (errors) write(c.red(message));
   else if (warnings) write(c.yellow(message));
   else write(c.green(message));
@@ -251,6 +268,7 @@ export function writer(
               code: codeOf(d),
               codeDescription: codeDescriptionOf(d),
               source: sourceOf(d),
+              ...(d.generated ? { generated: true } : {}),
             }),
           );
         else
@@ -259,13 +277,15 @@ export function writer(
           );
         return;
       }
-      write(
-        `${displayed(workspace)}${sep}${c.green(filename)}:${d.line}:${d.column}\n`,
-      );
+      // No position for an error in a page's generated code, since no line
+      // of the page is its.
+      const at = d.generated ? "" : `:${d.line}:${d.column}`;
+      write(`${displayed(workspace)}${sep}${c.green(filename)}${at}\n`);
       const source = sourceOf(d) ? `(${d.source})` : "";
-      const message = verbose
-        ? `${d.message} ${source}\n${c.cyan(codeFrame(d, c).trimEnd())}`
-        : `${d.message} ${source}`;
+      const message =
+        verbose && !d.generated
+          ? `${d.message} ${source}\n${c.cyan(codeFrame(d, c).trimEnd())}`
+          : `${d.message} ${source}`;
       write(
         `${d.severity === "error" ? c.red("Error") : c.yellow("Warn")}: ${message}\n\n`,
       );
@@ -277,8 +297,9 @@ export function writer(
     completion(summary: Summary, watching = false) {
       const { files, errors, warnings, filesWithProblems } = summary;
       if (machine) {
+        // svelte-check's line, which scripts parse: pages are files too.
         log(
-          `COMPLETED ${files} FILES ${errors} ERRORS ${warnings} WARNINGS ${filesWithProblems} FILES_WITH_PROBLEMS`,
+          `COMPLETED ${files + (summary.pages ?? 0)} FILES ${errors} ERRORS ${warnings} WARNINGS ${filesWithProblems} FILES_WITH_PROBLEMS`,
         );
         return;
       }
@@ -302,10 +323,13 @@ function agentWriter(write: (text: string) => void) {
     diagnostic(d: Diagnostic, workspace: string) {
       const tag = d.severity === "error" ? "error" : "warning";
       const file = relative(workspace, d.file);
-      const frame = agentFrame(d);
+      const frame = d.generated ? [] : agentFrame(d);
+      const at = d.generated
+        ? ` generated="true"`
+        : ` line="${d.line}" column="${d.column}"`;
       write(
         [
-          `<${tag} file="${file}" line="${d.line}" column="${d.column}" code="${d.code}">`,
+          `<${tag} file="${file}"${at} code="${d.code}">`,
           d.message,
           ...(frame.length > 0 ? ["<source>", ...frame, "</source>"] : []),
           `</${tag}>`,
@@ -317,8 +341,8 @@ function agentWriter(write: (text: string) => void) {
       write(`${text}\n`);
     },
     completion(summary: Summary, watching = false) {
-      const { files, errors, warnings, filesWithProblems } = summary;
-      const checked = plural(files, "component");
+      const { errors, warnings, filesWithProblems } = summary;
+      const checked = checkedOf(summary);
       if (errors + warnings === 0) write(`✓ No type errors in ${checked}\n`);
       else {
         const found = warnings
@@ -365,12 +389,18 @@ function githubWriter(write: (text: string) => void, c: Colors) {
     diagnostic(d: Diagnostic, workspace: string) {
       const root = rootOf(workspace);
       const file = relative(root, d.file).split(sep).join("/");
+      // On the file alone for an error in a page's generated code, since
+      // no line of the page is its.
       const properties = [
         `file=${file}`,
-        `line=${d.line}`,
-        `col=${d.column}`,
-        `endLine=${d.endLine ?? d.line}`,
-        `endColumn=${d.endColumn ?? d.column}`,
+        ...(d.generated
+          ? []
+          : [
+              `line=${d.line}`,
+              `col=${d.column}`,
+              `endLine=${d.endLine ?? d.line}`,
+              `endColumn=${d.endColumn ?? d.column}`,
+            ]),
         `title=${d.code}`,
       ].map((p) => {
         const at = p.indexOf("=");

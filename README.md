@@ -92,6 +92,9 @@ svelte-typecheck --baseline errors.json --strict-baseline
 # Check again on every change
 svelte-typecheck --watch
 
+# Also check pages in the config's other extensions, such as .md
+svelte-typecheck --pages
+
 # Pass the checker its own flags after --
 svelte-typecheck --checker tsrs -- --fast             # tsrs's fast mode
 svelte-typecheck --checker tsrs -- --maxMemory 4G     # cap tsrs's memory

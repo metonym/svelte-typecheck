@@ -79,6 +79,7 @@ tsconfig.json                   extends the project's tsconfig
 shims.d.ts                      the $$check helpers
 svelte/src/++Counter.svelte.ts  the generated component
 svelte/src/Counter.d.svelte.ts  export { default } from "./++Counter.svelte.js"; export * from …
+svelte/src/++Intro.md.svelte.ts with --pages, the component src/Intro.md's preprocessors make
 packages/lib/++Editor.svelte.ts a component a package's `exports` name as its types
 tsbuildinfo                     the checker's build cache
 *.json                          svelte-typecheck's own caches
@@ -667,6 +668,9 @@ A binary search over the copies finds the one containing that offset
 (`item.toUpperCase()`, copied from the `{…}` on line 8),
 and the offset is converted back to a line
 and column in the `.svelte` file.
+In a page, with `--pages`, that position is in the component the page's
+preprocessors made, and maps once more,
+to the page ([Pages](cli.md#pages)).
 The diagnostics are then rewritten and filtered as svelte-check does
 (a non-bindable `bind:`, a `$:` label, and so on)
 and sorted into svelte-check's order.

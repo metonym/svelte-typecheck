@@ -91,6 +91,9 @@ svelte-typecheck's own:
   --no-declarations         Resolve component imports to their own
                             .svelte.d.ts
   --svelte <dir>            Svelte package to check against
+  --pages                   Also check pages: files in the extensions the
+                            Svelte config lists besides .svelte, such as
+                            .md, after its markup preprocessors
   --changed                 Report only files changed from HEAD (and
                             untracked), and the files that import them
   --since <ref>             As --changed, from where the branch left <ref>
@@ -235,7 +238,11 @@ async function run(argv: string[]): Promise<0 | 1> {
         out.diagnostic(d, result.workspace);
     for (const f of result.failed)
       out.failure(new Error(`${f.file}: failed to parse: ${f.message}`));
-    const summary = summarize(shown, result.components);
+    if (result.pageExtensions?.length === 0)
+      out.note(
+        "No pages: the Svelte config lists no extensions besides .svelte",
+      );
+    const summary = summarize(shown, result.components, result.pages);
     last.run = summary;
     if (known?.known)
       out.note(`${known.known} more in the baseline, not shown`);
@@ -380,6 +387,8 @@ function optionsOf(
     compilerWarnings: parseCompilerWarnings(values["compiler-warnings"]),
     // On unless `--no-incremental`; `--incremental` is svelte-check's flag.
     incremental: !values["no-incremental"],
+    // Left out unless given, so a run without it is keyed as before.
+    ...(values.pages ? { pages: true } : {}),
   };
 }
 
@@ -456,6 +465,7 @@ const OPTIONS = {
   "out-dir": { type: "string" },
   "no-declarations": { type: "boolean", default: false },
   svelte: { type: "string" },
+  pages: { type: "boolean", default: false },
   changed: { type: "boolean", default: false },
   baseline: { type: "string" },
   "update-baseline": { type: "boolean", default: false },

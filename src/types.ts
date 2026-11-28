@@ -80,6 +80,15 @@ export interface TypecheckOptions {
    * `--changed` and `--since` pass git's changed files.
    */
   only?: string[] | undefined;
+  /**
+   * Whether to check pages too: files in the extensions the Svelte config
+   * lists besides `.svelte`, such as `.md`, once the config's markup
+   * preprocessors make components of them. Each error is reported at its
+   * line in the page, or at the page, as `generated`, when it's in code
+   * the page doesn't have. svelte-check doesn't check them.
+   * Default: `false`.
+   */
+  pages?: boolean | undefined;
 }
 
 /** A kind of check, as svelte-check's `--diagnostic-sources` names them. */
@@ -106,6 +115,11 @@ export interface Diagnostic {
   /** `TS2322`, or a compiler code such as `a11y_missing_attribute`. */
   code: string;
   message: string;
+  /**
+   * In a page's code that the page doesn't have, which its preprocessors
+   * generated: at the page's start, as no line of it is the error's.
+   */
+  generated?: true;
 }
 
 export interface TypecheckResult {
@@ -116,6 +130,10 @@ export interface TypecheckResult {
   tsconfig?: string | undefined;
   /** How many components were checked. */
   components: number;
+  /** With `pages`: how many pages were checked. */
+  pages?: number | undefined;
+  /** With `pages`: the extensions they were found by, from the config. */
+  pageExtensions?: string[] | undefined;
   /** Diagnostics left out by `only`. */
   skipped: number;
   /** Errors in generated code, which map to no source. */

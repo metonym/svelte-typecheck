@@ -18,11 +18,14 @@ export interface SvelteConfig {
    * `lang="ts"` script's types before it compiles.
    */
   found?: boolean | undefined;
+  // Unset in a config rebuilt from a cache's shape, which needs none.
+  extensions?: string[] | undefined;
 }
 
 interface RawConfig {
   preprocess?: Preprocessor | Preprocessor[];
   compilerOptions?: Record<string, unknown>;
+  extensions?: unknown;
 }
 
 const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map(
@@ -61,6 +64,11 @@ export async function svelteConfigOf(
       preprocess && (Array.isArray(preprocess) ? preprocess : [preprocess]),
     compilerOptions: { dev: true, ...config.compilerOptions },
     found: loaded !== undefined,
+    extensions: Array.isArray(config.extensions)
+      ? config.extensions.filter(
+          (ext): ext is string => typeof ext === "string",
+        )
+      : [".svelte"],
   };
 }
 
@@ -72,23 +80,27 @@ export async function svelteConfigOf(
  */
 export function configFingerprint(dir: string, explicit?: string): string {
   const parts: string[] = [];
-  const add = (path: string) => {
+  for (const path of configFilesOf(dir, explicit))
     try {
       parts.push(path, readFileSync(path, "utf-8"));
     } catch {
       // Gone between the check and the read.
     }
-  };
-  if (explicit) add(explicit);
-  else
-    for (let at = dir; ; at = dirname(at)) {
-      for (const name of [...VITE_CONFIGS, ...SVELTE_CONFIGS]) {
-        const path = join(at, name);
-        if (existsSync(path)) add(path);
-      }
-      if (dirname(at) === at) break;
-    }
   return JSON.stringify(parts);
+}
+
+// Each file the config found from `dir` can be, so a change to any is a
+// change to the config.
+export function configFilesOf(dir: string, explicit?: string): string[] {
+  if (explicit) return [explicit];
+  const found: string[] = [];
+  for (let at = dir; ; at = dirname(at)) {
+    for (const name of [...VITE_CONFIGS, ...SVELTE_CONFIGS]) {
+      const path = join(at, name);
+      if (existsSync(path)) found.push(path);
+    }
+    if (dirname(at) === at) return found;
+  }
 }
 
 /**

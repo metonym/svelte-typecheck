@@ -244,14 +244,43 @@ function splitGlob(pattern: string): [base: string, rest: string] {
  * A tsconfig `include` entry as a glob for `.svelte` files, as
  * svelte-check reads it.
  */
-function svelteGlobOf(pattern: string): string | undefined {
-  if (pattern.endsWith(".svelte")) return pattern;
+function svelteGlobOf(
+  pattern: string,
+  extension = ".svelte",
+): string | undefined {
+  if (pattern.endsWith(extension)) return pattern;
   if (WILDCARD.test(pattern))
     return pattern.endsWith("*")
-      ? `${pattern.slice(0, -1)}*.svelte`
+      ? `${pattern.slice(0, -1)}*${extension}`
       : undefined;
   // A folder, or a file that isn't a component.
-  return HAS_EXTENSION.test(pattern) ? undefined : `${pattern}/**/*.svelte`;
+  return HAS_EXTENSION.test(pattern)
+    ? undefined
+    : `${pattern}/**/*${extension}`;
+}
+
+// The files an `include` and `files` name with an extension, as
+// svelte-check finds components, so pages are found the same way.
+function includedFiles(
+  include: string[],
+  files: Set<string>,
+  extension = ".svelte",
+): string[] {
+  const found = new Set<string>(
+    [...files].filter((f) => f.endsWith(extension)),
+  );
+  for (const pattern of include) {
+    const extensionGlob = svelteGlobOf(pattern, extension);
+    if (!extensionGlob) continue;
+    const [base, rest] = splitGlob(extensionGlob);
+    if (!rest) {
+      if (existsSync(base)) found.add(base);
+      continue;
+    }
+    if (!existsSync(base)) continue;
+    for (const rel of glob(base, [rest])) found.add(join(base, rel));
+  }
+  return [...found].sort();
 }
 
 /** A matcher for absolute paths, from absolute tsconfig-style patterns. */
@@ -388,23 +417,7 @@ export function projectOf(options: ProjectOptions): Project {
     components = glob(workspace, options.components).map((rel) =>
       join(workspace, rel),
     );
-  else {
-    const found = new Set<string>(
-      [...files].filter((f) => f.endsWith(".svelte")),
-    );
-    for (const pattern of include) {
-      const svelteGlob = svelteGlobOf(pattern);
-      if (!svelteGlob) continue;
-      const [base, rest] = splitGlob(svelteGlob);
-      if (!rest) {
-        if (existsSync(base)) found.add(base);
-        continue;
-      }
-      if (!existsSync(base)) continue;
-      for (const rel of glob(base, [rest])) found.add(join(base, rel));
-    }
-    components = [...found].sort();
-  }
+  else components = includedFiles(include, files);
   components = components.filter((path) => !isExcluded(path));
 
   return {
@@ -451,6 +464,35 @@ export function projectOf(options: ProjectOptions): Project {
     // As svelte-check: every file in the program, but JS in node_modules.
     reports: (path) => !NODE_MODULES_JS.test(toPosix(path)),
   };
+}
+
+// Pages, files in the config's other extensions, are found as components
+// are, by the tsconfig's `include` and `exclude`, or under the workspace
+// less `ignore`, so a folder the tsconfig leaves out has none checked.
+export function pagesOf(
+  project: Project,
+  options: Pick<ProjectOptions, "workspace" | "ignore">,
+  extensions: readonly string[],
+): string[] {
+  if (extensions.length === 0) return [];
+  if (!project.tsconfig) {
+    const isIgnored = ignoreMatcher(options.ignore ?? []);
+    return glob(
+      options.workspace,
+      extensions.map((ext) => `**/*${ext}`),
+    )
+      .filter((rel) => !isIgnored(rel))
+      .map((rel) => join(options.workspace, rel));
+  }
+  const isExcluded = absoluteMatcher(project.exclude);
+  const files = new Set(project.files);
+  return [
+    ...new Set(
+      extensions.flatMap((ext) => includedFiles(project.include, files, ext)),
+    ),
+  ]
+    .filter((path) => !isExcluded(path))
+    .sort();
 }
 
 /** The nearest package.json's `imports`, as `paths` with absolute targets. */

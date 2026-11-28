@@ -48,9 +48,17 @@ import { limited } from "./limit.ts";
 import { lockOutDir } from "./lock.ts";
 import { createLocator, type Output } from "./output.ts";
 import {
+  inGeneratedCode,
+  openPages,
+  type Page,
+  type PageMap,
+  pageMapOf,
+} from "./pages.ts";
+import {
   asTypeScriptPath,
   byFolder,
   exportsOf,
+  pagesOf,
   programFiles,
   type Project,
   projectOf,
@@ -638,6 +646,27 @@ function kitMajor(root: string): number {
   }
 }
 
+// A diagnostic at an offset in a page's component: at its line in the
+// page, or at the page, flagged, in code the page doesn't have.
+function atPage(
+  d: Pick<Diagnostic, "severity" | "source" | "code" | "message">,
+  file: string,
+  map: PageMap,
+  offset: number,
+): Diagnostic {
+  const at = map.place(offset);
+  return at
+    ? { file, line: at.line, column: at.column, ...d }
+    : {
+        file,
+        line: 1,
+        column: 1,
+        ...d,
+        message: inGeneratedCode(d.message),
+        generated: true,
+      };
+}
+
 /** The deepest folder that holds every path. */
 function commonDir(paths: string[]): string {
   let common = paths[0] ?? sep;
@@ -792,6 +821,39 @@ async function typecheckIn(
         .then((text) => ownWrite<ResultCache>(JSON.parse(text)))
         .catch(() => undefined)
     : undefined;
+  // Pages, found once the config's extensions are known: from the last
+  // run's cache of them, so a warm run never loads the config.
+  const pageSet = options.pages
+    ? await openPages({
+        outDir,
+        incremental,
+        fingerprint: JSON.stringify([
+          TOOL_KEY,
+          CACHE_FORMAT,
+          version,
+          configFingerprint(configDir, configFile),
+          // A preprocessor's package, upgraded.
+          statsOf(packageFilesOf(projectDir)),
+        ]),
+        svelteDir,
+        configDir,
+        configFile,
+      })
+    : undefined;
+  const pageFiles = pageSet
+    ? pagesOf(
+        project,
+        { workspace, ignore: options.ignore },
+        pageSet.extensions,
+      ).map((path) => ({
+        path,
+        // The longest, so `.svelte.md` wins over `.md`.
+        extension:
+          pageSet.extensions
+            .filter((ext) => path.endsWith(ext))
+            .sort((a, b) => b.length - a.length)[0] ?? "",
+      }))
+    : [];
   const runKey = incremental
     ? hash(
         JSON.stringify([
@@ -805,8 +867,10 @@ async function typecheckIn(
           // `TSRS_FAST` and the like change what tsrs reports.
           checker ? checkerEnv(checker) : [],
           configFingerprint(configDir, configFile),
+          ...(pageSet ? [pageSet.key] : []),
           statsOf([
             ...files,
+            ...pageFiles.map((page) => page.path),
             ...listedFiles,
             ...project.configFiles,
             // SvelteKit's `.svelte-kit/types`, outside `include`.
@@ -830,6 +894,13 @@ async function typecheckIn(
     hash(JSON.stringify(statsOf(last.inputs))) === last.inputsKey
   )
     return { ...last.result, timings: { emit: 0, check: 0, compile: 0 } };
+  // Started before the components are read, so a preprocessor that waits
+  // on I/O, such as a formatter's cache, waits while they're read.
+  const preprocessing: Promise<Page[]> =
+    pageSet && sources.has("js")
+      ? pageSet.preprocess(pageFiles)
+      : Promise.resolve([]);
+  preprocessing.catch(() => {});
   const texts = await Promise.all(
     files.map((path) => limited(() => readFile(path, "utf-8"))),
   );
@@ -839,6 +910,7 @@ async function typecheckIn(
   const root = commonDir([
     project.tsconfig ? dirname(project.tsconfig) : workspace,
     ...files.map((file) => dirname(file)),
+    ...pageFiles.map((page) => dirname(page.path)),
   ]);
 
   // The compiler pass's results by component, for an incremental run: a
@@ -970,6 +1042,8 @@ async function typecheckIn(
        * the user's.
        */
       userSyntax?: boolean;
+      // A page's component, whose positions map to the page.
+      page?: PageMap;
     }
   >();
   const writes: Promise<void>[] = [];
@@ -1355,6 +1429,134 @@ async function typecheckIn(
           join(genFrom, `${name}.d.svelte.ts`),
           `export { default } from "./++${name}.svelte.js";\nexport * from "./++${name}.svelte.js";\n`,
         );
+    }
+    // Each page, as the component its preprocessors make of it, generated
+    // at the page's own path, so its imports resolve from its folder.
+    const pages = await preprocessing;
+    await pageSet?.save();
+    for (const page of pages) {
+      const { path } = page;
+      if (page.error !== undefined) {
+        parseErrors.push({
+          file: path,
+          line: 1,
+          column: 1,
+          severity: "error",
+          source: "svelte",
+          code: "preprocess",
+          message: `The config's preprocessors failed on this page: ${page.error}`,
+        });
+        continue;
+      }
+      const map = pageMapOf(page);
+      const genFrom = join(genDir, relative(root, dirname(path)));
+      const emitPage = () =>
+        emit(page.code, {
+          svelte: svelteMajor,
+          // As a component of its name: a SvelteKit `+page.md` is a route.
+          basename: `${basename(path, page.extension)}.svelte`,
+          checkJs: project.checkJs,
+          rewriteImport(specifier) {
+            if (!specifier.startsWith(".")) return;
+            const target = resolve(dirname(path), specifier);
+            if (target.startsWith(`${root}${sep}`)) return;
+            return relativeTo(genFrom, target);
+          },
+        });
+      const key = hash(`${path}\0page\0${page.code}`);
+      const cached = emitCache.entries[key];
+      if (cached && (!cached.genPath || existsSync(cached.genPath))) {
+        for (const file of cached.files) written.add(file);
+        parseErrors.push(...cached.diagnostics);
+        if (cached.genPath && cached.lang) {
+          let result: ReturnType<typeof emit> | undefined;
+          outputs.set(cached.genPath, {
+            source: page.code,
+            svelte: path,
+            isTs: cached.lang === "ts",
+            userSyntax: cached.userSyntax === true,
+            page: map,
+            get output() {
+              result ??= emitPage();
+              return result.out;
+            },
+            get emitted() {
+              result ??= emitPage();
+              return result;
+            },
+          });
+        }
+        nextEmitCache.entries[key] = cached;
+        continue;
+      }
+      const effects: EmitEffects = { files: [], diagnostics: [] };
+      nextEmitCache.entries[key] = effects;
+      let result: ReturnType<typeof emit>;
+      try {
+        if (svelteMajor === 4) parseAsLegacy(page.code, svelteDir);
+        result = emitPage();
+      } catch (error) {
+        const start = positionOf(field(error, "start"));
+        if (!start) {
+          failed.push({ file: path, message: messageOf(error) });
+          delete nextEmitCache.entries[key];
+          continue;
+        }
+        // No stub for importers: nothing imports a page's code, so none
+        // needs one.
+        const d = atPage(
+          {
+            severity: "error",
+            source: TS_SCRIPT.test(page.code) ? "ts" : "js",
+            code: "-1",
+            message: messageOf(error),
+          },
+          path,
+          map,
+          createLocator(page.code).offset(start.line, start.column + 1),
+        );
+        effects.diagnostics.push({
+          ...d,
+          endLine: d.line,
+          endColumn: d.column,
+        });
+        parseErrors.push(...effects.diagnostics);
+        continue;
+      }
+      for (const t of result.tsInJs)
+        effects.diagnostics.push(
+          atPage(
+            {
+              severity: "error",
+              source: "js",
+              code: t.code,
+              message: t.message,
+            },
+            path,
+            map,
+            t.at,
+          ),
+        );
+      parseErrors.push(...effects.diagnostics);
+      if (result.lang === "js" && !project.allowJs) continue;
+      const genPath = join(
+        genFrom,
+        `++${basename(path)}.svelte.${result.isTs ? "ts" : "js"}`,
+      );
+      effects.genPath = genPath;
+      effects.lang = result.lang === "ts" ? "ts" : "js";
+      if (result.userSyntax) effects.userSyntax = true;
+      outputs.set(genPath, {
+        output: result.out,
+        source: page.code,
+        svelte: path,
+        isTs: result.lang === "ts",
+        emitted: result,
+        userSyntax: result.userSyntax,
+        page: map,
+      });
+      effects.files.push(genPath);
+      write(genPath, result.out.code);
     }
     // A package's component, which an import of the package finds through
     // `paths`: generated apart, by its path in `node_modules`.
@@ -1786,6 +1988,37 @@ async function typecheckIn(
     const end = locator(file, () => source).position(offset + length);
     return { endLine: end.line, endColumn: end.column };
   };
+  // Where an offset in a component's source is in its file, and that
+  // file's text: in a page, through its map, and `undefined` in code the
+  // page doesn't have.
+  const placeIn = (
+    gen: { svelte: string; source: string; page?: PageMap | undefined },
+    offset: number,
+  ) => {
+    if (!gen.page)
+      return {
+        ...locator(gen.svelte, () => gen.source).position(offset),
+        offset,
+        text: gen.source,
+      };
+    const at = gen.page.place(offset);
+    return at && { ...at, text: gen.page.text };
+  };
+  // An error in a page's code that the page doesn't have: at the page.
+  const generatedIn = (
+    gen: { svelte: string; isTs: boolean },
+    d: RawDiagnostic,
+    message: string,
+  ): Diagnostic => ({
+    ...d,
+    file: gen.svelte,
+    line: 1,
+    column: 1,
+    severity: "error",
+    source: gen.isTs ? "ts" : "js",
+    message: inGeneratedCode(message),
+    generated: true,
+  });
   const diagnostics: Diagnostic[] = [];
   const dropped: Diagnostic[] = [];
   const storeErrors: Diagnostic[] = [];
@@ -1848,21 +2081,24 @@ async function typecheckIn(
         if (store) {
           // After the file's other errors, as svelte-check adds them.
           for (const use of store.uses) {
-            const at = locator(gen.svelte, () => gen.source).position(use);
-            const end = locator(gen.svelte, () => gen.source).position(
-              use + store.name.length + 1,
+            const at = placeIn(gen, use);
+            const end = placeIn(gen, use + store.name.length + 1) ?? at;
+            const message = `Cannot use '${store.name}' as a store. '${store.name}' needs to be an object with a subscribe method on it.\n\n${d.message}`;
+            storeErrors.push(
+              at
+                ? {
+                    ...d,
+                    file: gen.svelte,
+                    line: at.line,
+                    column: at.column,
+                    endLine: end?.line ?? at.line,
+                    endColumn: end?.column ?? at.column,
+                    severity: "error",
+                    source: gen.isTs ? "ts" : "js",
+                    message,
+                  }
+                : generatedIn(gen, d, message),
             );
-            storeErrors.push({
-              ...d,
-              file: gen.svelte,
-              line: at.line,
-              column: at.column,
-              endLine: end.line,
-              endColumn: end.column,
-              severity: "error",
-              source: gen.isTs ? "ts" : "js",
-              message: `Cannot use '${store.name}' as a store. '${store.name}' needs to be an object with a subscribe method on it.\n\n${d.message}`,
-            });
           }
           continue;
         }
@@ -1874,23 +2110,24 @@ async function typecheckIn(
               )
             : undefined;
         if (binding) {
-          const at = locator(gen.svelte, () => gen.source).position(
-            binding.from,
+          const at = placeIn(gen, binding.from);
+          const end = placeIn(gen, binding.to) ?? at;
+          const message = nonBindableMessage(d.message);
+          diagnostics.push(
+            at
+              ? {
+                  ...d,
+                  file: gen.svelte,
+                  line: at.line,
+                  column: at.column,
+                  endLine: end?.line ?? at.line,
+                  endColumn: end?.column ?? at.column,
+                  severity: "error",
+                  source: gen.isTs ? "ts" : "js",
+                  message,
+                }
+              : generatedIn(gen, d, message),
           );
-          const end = locator(gen.svelte, () => gen.source).position(
-            binding.to,
-          );
-          diagnostics.push({
-            ...d,
-            file: gen.svelte,
-            line: at.line,
-            column: at.column,
-            endLine: end.line,
-            endColumn: end.column,
-            severity: "error",
-            source: gen.isTs ? "ts" : "js",
-            message: nonBindableMessage(d.message),
-          });
           continue;
         }
         dropped.push({ ...d, file: abs, severity: "error", source: "ts" });
@@ -1909,17 +2146,19 @@ async function typecheckIn(
         (d.code === REPEATED_KEY && within(gen.emitted.repeatedKeys))
       )
         continue;
-      const start = locator(gen.svelte, () => gen.source).position(source);
+      const start = placeIn(gen, source);
       mapped = withHint(
-        {
-          ...d,
-          file: gen.svelte,
-          line: start.line,
-          column: start.column,
-          ...endOf(gen.source, source, gen.svelte),
-          severity: "error",
-          source: gen.isTs ? "ts" : "js",
-        },
+        start
+          ? {
+              ...d,
+              file: gen.svelte,
+              line: start.line,
+              column: start.column,
+              ...endOf(start.text, start.offset, gen.svelte),
+              severity: "error",
+              source: gen.isTs ? "ts" : "js",
+            }
+          : generatedIn(gen, d, d.message),
         svelteMajor,
       );
     } else if (inOutput(d.file) || !project.reports(abs)) {
@@ -1938,7 +2177,11 @@ async function typecheckIn(
         source: JS_FILE.test(abs) ? "js" : "ts",
       };
     }
-    const key = `${mapped.file}:${mapped.line}:${mapped.column}:${mapped.code}`;
+    // Errors in a page's generated code are all at its start: by their
+    // position in the generated code instead.
+    const key = mapped.generated
+      ? `${mapped.file}:${d.file}:${d.line}:${d.column}:${mapped.code}`
+      : `${mapped.file}:${mapped.line}:${mapped.column}:${mapped.code}`;
     if (seen.has(key)) continue;
     seen.add(key);
     diagnostics.push(mapped);
@@ -1948,6 +2191,7 @@ async function typecheckIn(
   // name the `.svelte` file: `<out>/svelte/src/A.d.svelte` is
   // `src/A.svelte`. TypeScript names a file `/`-separated, and on Windows
   // svelte-check with a lowercase drive letter, as a file URI's path has it.
+  const pagePaths = new Set(pageFiles.map((page) => page.path));
   const generatedPath = new RegExp(
     `${escapeRegExp(`${toPosix(genDir)}/`)}[^"'\\s]*`,
     "gi",
@@ -1955,14 +2199,16 @@ async function typecheckIn(
   for (const d of diagnostics) {
     if (UNRESOLVED_MODULE.test(d.code))
       d.message = d.message.replace(OTHER_TYPES, "");
-    d.message = d.message.replace(generatedPath, (path) =>
-      asTypeScriptPath(
-        join(root, relative(toPosix(genDir), path)).replace(
-          GENERATED_NAME,
-          "$1.svelte",
-        ),
-      ),
-    );
+    d.message = d.message.replace(generatedPath, (path) => {
+      const named = join(root, relative(toPosix(genDir), path)).replace(
+        GENERATED_NAME,
+        "$1.svelte",
+      );
+      // A page's code, `++A.md.svelte.ts`, names `A.md`,
+      // never `A.md.svelte`.
+      const page = named.slice(0, -".svelte".length);
+      return asTypeScriptPath(pagePaths.has(page) ? page : named);
+    });
     if (process.platform === "win32")
       d.message = d.message.replace(DRIVE_PATH, (drive) => drive.toLowerCase());
     // TypeScript gives another line when the program has the package's
@@ -2067,7 +2313,14 @@ async function typecheckIn(
   }
   // TypeScript fails a tsconfig that includes nothing, and svelte-check
   // reports it; one that includes no components, svelte-check warns of.
-  if (project.tsconfig && project.inputSpecs && listedFiles.length === 0)
+  // A page is an input too, so a project of pages alone has some.
+  const pageCount = pageFiles.length;
+  if (
+    project.tsconfig &&
+    project.inputSpecs &&
+    listedFiles.length === 0 &&
+    pageCount === 0
+  )
     diagnostics.push({
       file: project.tsconfig,
       line: 1,
@@ -2077,7 +2330,12 @@ async function typecheckIn(
       code: "TS18003",
       message: `No inputs were found in config file '${asTypeScriptPath(project.tsconfig)}'. Specified 'include' paths were '${JSON.stringify(project.inputSpecs.include)}' and 'exclude' paths were '${JSON.stringify(project.inputSpecs.exclude)}'.`,
     });
-  else if (project.tsconfig && !options.components && files.length === 0)
+  else if (
+    project.tsconfig &&
+    !options.components &&
+    files.length === 0 &&
+    pageCount === 0
+  )
     diagnostics.push({
       file: project.tsconfig,
       line: 1,
@@ -2127,6 +2385,12 @@ async function typecheckIn(
     workspace,
     tsconfig: project.tsconfig,
     components: files.length,
+    ...(pageSet
+      ? {
+          pages: sources.has("js") ? pageFiles.length : 0,
+          pageExtensions: pageSet.extensions,
+        }
+      : {}),
     skipped,
     dropped,
     failed,
@@ -2145,7 +2409,9 @@ async function typecheckIn(
     ...packageComponents.map(({ path }) => path),
   ]
     .flatMap((path) => [path, ...declarationsBeside(path)])
-    .concat(packageComponents.map(({ manifest }) => manifest));
+    .concat(packageComponents.map(({ manifest }) => manifest))
+    // What the pages' preprocessors read.
+    .concat(pageSet?.dependencies() ?? []);
   if (incremental) await fileFacts.save();
   // A result with an import that resolved to nothing isn't kept: the file
   // it names can appear anywhere resolution looks, which nothing here stats.

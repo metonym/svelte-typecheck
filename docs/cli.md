@@ -41,6 +41,7 @@ option:
 | `--out-dir <dir>`     | Where the generated code goes (default: `node_modules/.cache/svelte-typecheck/<workspace>`)                                                                    |
 | `--no-declarations`   | Type component imports only by their own `.svelte.d.ts`, never the generated code                                                                              |
 | `--svelte <dir>`      | The Svelte install to check against, e.g. a Svelte 4 test harness's                                                                                            |
+| `--pages`             | Check pages too: files in the extensions the Svelte config lists besides `.svelte`, such as `.md`; see [Pages](#pages) |
 | `--no-incremental`    | Start from nothing: by default, the generated code and the checker's build cache are kept between runs                                                         |
 | `--changed`           | Report only the files changed from `HEAD` (and untracked ones), and the files that import them; see [Beyond svelte-check](svelte-check.md#beyond-svelte-check) |
 | `--since <ref>`       | As `--changed`, from where the branch left `<ref>`: `--since origin/main`                                                                                      |
@@ -128,3 +129,75 @@ svelte-typecheck stop
 
 Its socket and log are in a folder of the user's own
 (`$XDG_RUNTIME_DIR` or the temp folder), or a named pipe on Windows.
+
+## Pages
+
+A Svelte config's `extensions` can list more than `.svelte`,
+such as `.md` for Markdown that a markup preprocessor
+(mdsvex, or a docs site's own) turns into a component.
+svelte-check checks only `.svelte` files,
+so a type error in such a page, in its `<script>`
+or in an example's markup, reaches no check until the page is built.
+`--pages` checks them, and `pages: true` in the API;
+without it, nothing changes.
+
+```sh
+svelte-typecheck --pages
+```
+
+```
+svelte-typecheck found 2 errors and 0 warnings in 1 file, checked 807 components and 164 pages
+```
+
+The extensions come from the config svelte-typecheck already reads
+(`--config`, or the nearest vite.config or svelte.config).
+A page is found as a component is, by the tsconfig's `include`
+and `exclude`, or with `--no-tsconfig` under the workspace
+less `--ignore`.
+With no extension besides `.svelte`, a run says so in one line,
+and checks the components as usual.
+
+Each page goes through the config's markup preprocessors,
+as a build would run them, and the component they make is checked as if
+it were at the page's path, so its imports resolve from the
+page's folder.
+Script and style preprocessors don't run,
+as they'd turn its TypeScript into JavaScript:
+svelte-check doesn't run them for a component's types either.
+A page whose script isn't `lang="ts"` is checked as a JS component is:
+with `allowJs` and `checkJs`.
+A preprocessor that throws on a page is an error at the page.
+
+An error maps back to the page:
+
+- **Through a source map**, when the preprocessors return one:
+  the generated position maps to the page's,
+  as long as the text there is the same.
+- **By the page's own lines**, when they don't,
+  or the map points at other text.
+  A page's `<script>` and its examples' markup usually pass through
+  unchanged, so an error maps to the line of the page that's in the
+  generated code around it, whole, at the same column.
+  A line the page has more than once maps by the order of its copies,
+  or by the lines around it; when neither tells them apart,
+  it doesn't map.
+- **In generated code**, when neither finds it:
+  markup the preprocessors wrote, such as props from the page's
+  front matter.
+  The error is reported at the page, not at a line of it,
+  with "(in generated code)" after its message,
+  and `generated: true` in the API and in `machine-verbose`'s JSON.
+
+The counts in the summary keep pages apart:
+`checked 807 components and 164 pages`; `machine`'s `COMPLETED` line,
+which scripts parse, counts them as files.
+Only type errors are reported for a page, not the compiler's warnings.
+
+What the preprocessors make of each page is kept between runs,
+by the page's text, svelte-typecheck's and Svelte's versions,
+the installed packages, and the config with the local modules it
+imports, so a run after a change preprocesses only the pages
+that changed.
+A file a preprocessor reads is kept track of only if it's in the
+`dependencies` it returns; after editing one it doesn't list,
+`--no-incremental` starts over.

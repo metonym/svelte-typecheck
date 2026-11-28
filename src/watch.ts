@@ -23,6 +23,9 @@ export function watch(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
   let again = false;
+  // With `pages`, their extensions, as the last run read them, since only
+  // a run loads the config.
+  let pageExtensions: string[] = [];
 
   const check = async () => {
     if (running) {
@@ -31,7 +34,9 @@ export function watch(
     }
     running = true;
     try {
-      onResult(await typecheck(run));
+      const result = await typecheck(run);
+      pageExtensions = result.pageExtensions ?? [];
+      onResult(result);
     } catch (error) {
       onResult(errorOf(error));
     }
@@ -50,7 +55,15 @@ export function watch(
     workspace,
     { recursive: true },
     (_, filename) => {
-      if (!filename || ignored(filename) || !WATCHED.test(filename)) return;
+      if (
+        !filename ||
+        ignored(filename) ||
+        !(
+          WATCHED.test(filename) ||
+          pageExtensions.some((ext) => filename.endsWith(ext))
+        )
+      )
+        return;
       clearTimeout(timer);
       timer = setTimeout(check, DEBOUNCE_MS);
     },

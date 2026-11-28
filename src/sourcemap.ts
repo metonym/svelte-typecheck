@@ -47,6 +47,18 @@ export function originalPosition(
   map: { mappings: string } | undefined,
 ): (line: number, column: number) => { line: number; column: number } {
   if (!map) return (line, column) => ({ line, column });
+  const mapped = mappedPosition(map);
+  return (line, column) => mapped(line, column) ?? { line, column };
+}
+
+// `originalPosition`, but `undefined` where the map has no segment at or
+// before the column on its line, so a caller can tell generated code.
+export function mappedPosition(map: {
+  mappings: string;
+}): (
+  line: number,
+  column: number,
+) => { line: number; column: number } | undefined {
   const lines = decode(map.mappings);
   return (line, column) => {
     const segments = lines[line - 1] ?? [];
@@ -55,7 +67,7 @@ export function originalPosition(
       if (segment[0] > column - 1) break;
       found = segment;
     }
-    if (!found) return { line, column };
+    if (!found) return;
     return {
       line: found[1] + 1,
       column: found[2] + (column - 1 - found[0]) + 1,

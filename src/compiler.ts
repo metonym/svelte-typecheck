@@ -53,7 +53,11 @@ interface Compiler {
     source: string,
     preprocessors: Preprocessor | Preprocessor[],
     options: { filename: string },
-  ): Promise<{ code: string; map?: string | { mappings: string } }>;
+  ): Promise<{
+    code: string;
+    map?: string | { mappings: string } | null;
+    dependencies?: string[];
+  }>;
 }
 
 /** The Svelte package a project checks against: `svelte`, from `cwd`. */
@@ -158,6 +162,34 @@ function moduleDiagnostics(
   }
 }
 
+// A page's markup preprocessors alone, which make it a component: its
+// script and style ones would turn its TypeScript into JavaScript, as
+// svelte-check never runs them on a component's types either.
+export async function preprocessMarkup(
+  source: string,
+  filename: string,
+  svelteDir: string,
+  preprocess: Preprocessor[],
+): Promise<{ code: string; mappings?: string; dependencies: string[] }> {
+  const markups = preprocess.flatMap((p) =>
+    typeof p.markup === "function" ? [{ name: p.name, markup: p.markup }] : [],
+  );
+  if (markups.length === 0) return { code: source, dependencies: [] };
+  const processed = await compilerOf(svelteDir).preprocess(source, markups, {
+    filename,
+  });
+  const map: unknown =
+    typeof processed.map === "string"
+      ? JSON.parse(processed.map)
+      : processed.map;
+  const mappings = stringOf(map, "mappings");
+  return {
+    code: processed.code,
+    ...(mappings ? { mappings } : {}),
+    dependencies: processed.dependencies ?? [],
+  };
+}
+
 /** Svelte's 1-based line and 0-based column, as 1-based both. */
 function positionsOf(w: Warning) {
   const line = w.start?.line ?? 1;
@@ -221,7 +253,7 @@ async function preprocessedDiagnostics(
     const map =
       typeof processed.map === "string"
         ? { mappings: stringOf(JSON.parse(processed.map), "mappings") ?? "" }
-        : processed.map;
+        : (processed.map ?? undefined);
     const toOriginal = originalPosition(map);
     diagnostics = diagnosticsOf(
       compiler,
