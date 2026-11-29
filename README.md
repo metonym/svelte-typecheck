@@ -28,6 +28,14 @@ The
 [benchmarks](https://github.com/metonym/svelte-typecheck/blob/master/docs/benchmarks.md)
 have more, including runs after a change.
 
+**`--watch` checks each save again, and Ctrl-C says what the last
+check found.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metonym/svelte-typecheck/master/.github/assets/watch-dark.svg">
+  <img alt="svelte-typecheck --watch on a two-component project: it reports 1 error in src/App.svelte, a string passed to the Counter component's step, a number; the component is fixed and saved, and the next check finds 0 errors and 0 warnings; Ctrl-C ends it with Stopped watching · no errors or warnings in 2 components" src="https://raw.githubusercontent.com/metonym/svelte-typecheck/master/.github/assets/watch-light.svg">
+</picture>
+
 ## Quick start
 
 ```sh
