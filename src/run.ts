@@ -154,8 +154,15 @@ async function check(values: Values, rest: string[]): Promise<0 | 1> {
     for (const f of result.failed)
       out.failure(new Error(`${f.file}: failed to parse: ${f.message}`));
     if (result.pageExtensions?.length === 0)
-      out.note(
+      out.notice(
         "No pages: the Svelte config lists no extensions besides .svelte",
+      );
+    const unchecked = result.uncheckedJsPages ?? 0;
+    if (unchecked > 0)
+      out.notice(
+        unchecked === 1
+          ? "1 page not checked: its script is JS and the tsconfig has no allowJs"
+          : `${unchecked} pages not checked: their scripts are JS and the tsconfig has no allowJs`,
       );
     const summary = summarize(shown, result.components, result.pages);
     last.run = summary;

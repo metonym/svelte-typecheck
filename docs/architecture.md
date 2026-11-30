@@ -33,6 +33,13 @@
    in the order svelte-check prints them.
 6. **Keep.**
    What each step learned is kept for the next run.
+   Each file a run reads is known as git's index knows it:
+   by its size and modification time, and when those differ,
+   by its text's hash.
+   A file touched but unchanged, as a checkout,
+   a rebase or a restored cache leaves it, is the same file,
+   so a CI cache of the out dir gives a warm run on a fresh clone at the
+   same path.
 
 ## What makes it fast
 

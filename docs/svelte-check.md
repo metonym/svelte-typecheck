@@ -46,6 +46,10 @@ What svelte-typecheck does that svelte-check doesn't:
 - **A usage error**, such as an unknown option or a missing value,
   exits 2 with one line naming the nearest option;
   svelte-check exits 1 and prints its usage.
+- **A component that doesn't parse** has its error reported once,
+  as the compiler's, with the compiler's code.
+  svelte-check reports it twice, from its TypeScript
+  and its Svelte checks, the same line, range and message.
 - **tsconfig option errors** that only matter to an emitting build,
   such as a JS file that `tsc` would overwrite, aren't reported:
   the checker runs with `noEmit`.

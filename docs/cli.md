@@ -12,6 +12,10 @@ and exit 130.
 A usage error is one line on stderr that names the nearest
 option:
 `svelte-typecheck: unknown option --hlep (did you mean --help?)`.
+A flag and its value in one argument,
+as an unsplit shell variable passes them, is quoted whole,
+and the error names the fix: `--checker=tsc` for `"--checker tsc"`,
+or each as its own argument.
 
 ```diff
 - "check": "svelte-check --tsconfig ./tsconfig.json"
@@ -156,6 +160,8 @@ and `exclude`, or with `--no-tsconfig` under the workspace
 less `--ignore`.
 With no extension besides `.svelte`, a run says so in one line,
 and checks the components as usual.
+The `machine` formats print such a line on stderr,
+so their stdout keeps svelte-check's lines.
 
 Each page goes through the config's markup preprocessors,
 as a build would run them, and the component they make is checked as if
@@ -166,7 +172,19 @@ as they'd turn its TypeScript into JavaScript:
 svelte-check doesn't run them for a component's types either.
 A page whose script isn't `lang="ts"` is checked as a JS component is:
 with `allowJs` and `checkJs`.
+Without `allowJs` it isn't checked, nor counted in `checked … pages`,
+and one line says how many:
+
+```
+2 pages not checked: their scripts are JS and the tsconfig has no allowJs
+```
+
 A preprocessor that throws on a page is an error at the page.
+When the error is Svelte's, with a `start` and a code `frame` in the
+code the preprocessor made, the frame's marked line is found in the page
+by the page's own lines, below, and the error is reported there,
+at its column into that line; when the page doesn't have the line,
+or can't tell its copies apart, at `1:1`.
 
 An error maps back to the page:
 
@@ -195,9 +213,10 @@ Only type errors are reported for a page, not the compiler's warnings.
 
 What the preprocessors make of each page is kept between runs,
 by the page's text, svelte-typecheck's and Svelte's versions,
-the installed packages, and the config with the local modules it
-imports, so a run after a change preprocesses only the pages
-that changed.
+the text of the `package.json` and lockfiles,
+and the config with the local modules it imports,
+so a run after a change preprocesses only the pages that changed,
+and a lockfile touched but unchanged keeps them all.
 A file a preprocessor reads is kept track of only if it's in the
 `dependencies` it returns; after editing one it doesn't list,
 `--no-incremental` starts over.

@@ -132,6 +132,11 @@ export interface TypecheckResult {
   components: number;
   /** With `pages`: how many pages were checked. */
   pages?: number | undefined;
+  /**
+   * With `pages`: how many pages weren't checked, as their scripts are JS
+   * and the tsconfig has no `allowJs`, as a JS component isn't.
+   */
+  uncheckedJsPages?: number | undefined;
   /** With `pages`: the extensions they were found by, from the config. */
   pageExtensions?: string[] | undefined;
   /** Diagnostics left out by `only`. */

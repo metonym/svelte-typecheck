@@ -225,15 +225,20 @@ interface Writer {
   start(workspace: string, clearScreen?: boolean): void;
   diagnostic(d: Diagnostic, workspace: string): void;
   note(text: string): void;
+  notice(text: string): void;
   completion(summary: Summary, watching?: boolean): void;
   failure(error: Error): void;
 }
 
-/** Writes a run as svelte-check would, to `write`. */
+/**
+ * Writes a run as svelte-check would, to `write`; a notice in the machine
+ * formats to `warn`.
+ */
 export function writer(
   format: OutputFormat,
   write: (text: string) => void,
   c: Colors,
+  warn: (text: string) => void = (text) => process.stderr.write(text),
 ): Writer {
   const machine = format.startsWith("machine");
   const verbose = format.endsWith("verbose");
@@ -294,6 +299,13 @@ export function writer(
     note(text: string) {
       if (!machine) write(`${text}\n`);
     },
+    // What the run left out, which a script needs too: on stderr in the
+    // machine formats, where a line of a new type would break a parser
+    // of svelte-check's.
+    notice(text: string) {
+      if (machine) warn(`svelte-typecheck: ${text}\n`);
+      else write(`${text}\n`);
+    },
     completion(summary: Summary, watching = false) {
       const { files, errors, warnings, filesWithProblems } = summary;
       if (machine) {
@@ -338,6 +350,9 @@ function agentWriter(write: (text: string) => void) {
       );
     },
     note(text: string) {
+      write(`${text}\n`);
+    },
+    notice(text: string) {
       write(`${text}\n`);
     },
     completion(summary: Summary, watching = false) {
@@ -411,6 +426,9 @@ function githubWriter(write: (text: string) => void, c: Colors) {
       );
     },
     note(text: string) {
+      write(`${text}\n`);
+    },
+    notice(text: string) {
       write(`${text}\n`);
     },
     completion(summary: Summary, watching = false) {

@@ -158,7 +158,8 @@ export async function front(argv: string[]): Promise<Flags | 0 | 2> {
 // One line that points the way: the whole usage would bury it.
 export function usageError(error: unknown): 2 {
   if (!(error instanceof UsageError)) throw error;
-  console.error(`svelte-typecheck: ${error.message} (${error.hint})`);
+  const hint = error.hint ? ` (${error.hint})` : "";
+  console.error(`svelte-typecheck: ${error.message}${hint}`);
   return 2;
 }
 
@@ -245,6 +246,10 @@ function usageOf(error: unknown): UsageError | undefined {
   const code =
     error instanceof Error && "code" in error ? String(error.code) : undefined;
   if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+    // A flag and its value in one argument, as a shell variable that
+    // isn't split passes them: the fix, not the flag it already names.
+    const whole = QUOTED_OPTION.exec(message)?.[1] ?? "";
+    if (whole.startsWith("--") && SPACE.test(whole)) return spaced(whole);
     // compat: Bun names a short option in a group without its dash.
     const flag = named.startsWith("-") ? named : `-${named}`;
     const near = nearestOption(flag);
@@ -264,6 +269,42 @@ function usageOf(error: unknown): UsageError | undefined {
         : `${named} needs a value`,
     );
   return undefined;
+}
+
+// The argument parseArgs quotes, whole, since Node's message goes on past
+// it and an argument can hold a quote.
+const QUOTED_OPTION = /^Unknown option '(.*?)'(?:\.|$)/s;
+const SPACE = /\s/;
+const SPACES = /\s+/;
+// Echoed in an error, so a long one is cut.
+const MAX_ECHOED = 60;
+
+// An unknown option with a space in it: a known flag before the space
+// gets the fix, since it would be its own suggestion; an unknown one,
+// the nearest.
+function spaced(whole: string): UsageError {
+  const echoed = JSON.stringify(
+    whole.length > MAX_ECHOED ? `${whole.slice(0, MAX_ECHOED)}…` : whole,
+  );
+  const [flag = "", ...words] = whole.split(SPACES);
+  const option = Object.entries(OPTIONS).find(
+    ([name]) => `--${name}` === flag,
+  )?.[1];
+  if (option?.type === "string")
+    return new UsageError(
+      `unknown option ${echoed}: pass the value as its own argument, or ${flag}=${words.join(" ")}`,
+      "",
+    );
+  if (option)
+    return new UsageError(
+      `unknown option ${echoed}: pass each option as its own argument`,
+      "",
+    );
+  const near = nearestOption(flag);
+  return new UsageError(
+    `unknown option ${echoed}`,
+    near ? `did you mean ${near}?` : undefined,
+  );
 }
 
 // A long option within a third of its length in edits, so a typo finds

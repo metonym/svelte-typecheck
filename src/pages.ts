@@ -3,7 +3,7 @@
 // checked as the component it becomes, and an error in it maps back to
 // the page, or to none of it.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
@@ -12,7 +12,7 @@ import { configFilesOf, type SvelteConfig, svelteConfigOf } from "./config.ts";
 import { limited } from "./limit.ts";
 import { createLocator } from "./output.ts";
 import { mappedPosition } from "./sourcemap.ts";
-import { messageOf, ownWrite } from "./unknown.ts";
+import { field, messageOf, ownWrite, positionOf, stringOf } from "./unknown.ts";
 
 const PAGES_CACHE = "pages.json";
 interface PagesCache {
@@ -24,7 +24,7 @@ interface PagesCache {
 interface CachedPage {
   code: string;
   mappings?: string;
-  // The files the preprocessors said they read, and their stats then.
+  // The files the preprocessors said they read, and their texts then.
   dependencies: string[];
   dependenciesKey: string;
 }
@@ -39,20 +39,13 @@ export interface Page {
   code: string;
   // The preprocessors' source map, when they gave one.
   mappings?: string | undefined;
-  // What they threw, when they did.
+  // What they threw, when they did, and where in the page, when its
+  // line is found there.
   error?: string;
+  errorAt?: { line: number; column: number } | undefined;
 }
 
 const hash = (text: string) => createHash("sha1").update(text).digest("hex");
-const statsKey = (paths: string[]) =>
-  hash(
-    JSON.stringify(
-      paths.map((path) => {
-        const stat = statSync(path, { throwIfNoEntry: false });
-        return stat ? [stat.size, stat.mtimeMs] : null;
-      }),
-    ),
-  );
 
 // A local module a config imports, such as `./markdown.js`: its change
 // changes what the preprocessors make, so it's in the cache's key.
@@ -106,6 +99,8 @@ interface PagesRequest {
   // What the preprocessors' output depends on besides the pages and the
   // config's own code: svelte-typecheck, Svelte, the installed packages.
   fingerprint: string;
+  // Each file by its text, as the run's own inputs are known.
+  keysOf(paths: readonly string[]): Promise<string[]>;
   svelteDir: string;
   configDir: string;
   configFile?: string | undefined;
@@ -141,6 +136,11 @@ export async function openPages(request: PagesRequest): Promise<{
     cached?.extensions ??
     ((await loadConfig()).extensions ?? []).filter((ext) => ext !== ".svelte");
   const next: PagesCache = { fingerprint, extensions, entries: {} };
+  // Read only by an incremental run, the one that keeps the cache.
+  const dependenciesKeyOf = async (paths: string[]) =>
+    request.incremental
+      ? hash(JSON.stringify(await request.keysOf(paths)))
+      : "";
   return {
     key: fingerprint,
     extensions,
@@ -153,7 +153,10 @@ export async function openPages(request: PagesRequest): Promise<{
           const text = await limited(() => readFile(path, "utf-8"));
           const key = hash(`${path}\0${text}`);
           const hit = cached?.entries[key];
-          if (hit && statsKey(hit.dependencies) === hit.dependenciesKey) {
+          if (
+            hit &&
+            (await dependenciesKeyOf(hit.dependencies)) === hit.dependenciesKey
+          ) {
             next.entries[key] = hit;
             return { path, extension, text, ...hit };
           }
@@ -172,12 +175,19 @@ export async function openPages(request: PagesRequest): Promise<{
               code: made.code,
               ...(made.mappings ? { mappings: made.mappings } : {}),
               dependencies,
-              dependenciesKey: statsKey(dependencies),
+              dependenciesKey: await dependenciesKeyOf(dependencies),
             };
             next.entries[key] = entry;
             return { path, extension, text, ...entry };
           } catch (error) {
-            return { path, extension, text, code: "", error: messageOf(error) };
+            return {
+              path,
+              extension,
+              text,
+              code: "",
+              error: messageOf(error),
+              errorAt: thrownAt(text, error),
+            };
           }
         }),
       );
@@ -286,14 +296,7 @@ function byLine(
     codeLines.lineStarts[n + 1] ?? code.length,
   );
   const whole = codeLines.contents[n] ?? "";
-  let best: { content: string; at: number } | undefined;
-  for (const content of pageLines.byContent.keys()) {
-    if (best && content.length <= best.content.length) continue;
-    if (content.length < SHORT_LINE && content !== whole) continue;
-    const at = line.lastIndexOf(content, column);
-    if (at === -1 || at + content.length <= column) continue;
-    best = { content, at };
-  }
+  const best = longestIn(line, column, whole, pageLines);
   if (!best) return;
   const { content, at } = best;
   const candidates = pageLines.byContent.get(content) ?? [];
@@ -316,6 +319,80 @@ function byLine(
   return top > 0 && scores.filter((score) => score === top).length === 1
     ? startOf(candidates[scores.indexOf(top)])
     : undefined;
+}
+
+// The longest of the page's lines in a line of code, around its column,
+// so a line that holds a shorter one wins: its text, and where in the
+// line it starts.
+function longestIn(
+  line: string,
+  column: number,
+  whole: string,
+  pageLines: Lines,
+): { content: string; at: number } | undefined {
+  let best: { content: string; at: number } | undefined;
+  for (const content of pageLines.byContent.keys()) {
+    if (best && content.length <= best.content.length) continue;
+    if (content.length < SHORT_LINE && content !== whole) continue;
+    const at = line.lastIndexOf(content, column);
+    if (at === -1 || at + content.length <= column) continue;
+    best = { content, at };
+  }
+  return best;
+}
+
+// Svelte's code frame: each line `  7: <div>`, its leading tabs two
+// spaces each, so the caret under the marked one counts columns in that
+// text, not in `start`'s.
+const FRAME_LINE = /^( *\d+): (.*)$/;
+const FRAME_CARET = /^ *\^$/;
+
+// Where in the page a preprocessor's thrown error is. Svelte's errors
+// have a `start` and a `frame` in the code the preprocessor made, not the
+// page, so the frame's marked line is found in the page as a type error's
+// line is, told apart from its copies by the frame's lines around it;
+// `undefined` when the page doesn't have it, or can't tell which.
+function thrownAt(
+  text: string,
+  error: unknown,
+): { line: number; column: number } | undefined {
+  const start = positionOf(field(error, "start"));
+  const frame = stringOf(error, "frame");
+  if (!start || frame === undefined) return;
+  const rows: { line: number; text: string; caret?: number }[] = [];
+  // The number and its `: `, padded to one width, so the caret's column
+  // is past it.
+  let gutter = 0;
+  for (const row of frame.split("\n")) {
+    const numbered = FRAME_LINE.exec(row);
+    const last = rows.at(-1);
+    if (numbered) {
+      gutter = (numbered[1] ?? "").length + 2;
+      rows.push({ line: Number(numbered[1]), text: numbered[2] ?? "" });
+    } else if (last && FRAME_CARET.test(row))
+      last.caret = row.length - 1 - gutter;
+  }
+  const g = rows.findIndex((row) => row.line === start.line);
+  const marked = rows[g];
+  if (!marked) return;
+  // The caret's column is the expanded line's, which `start` isn't.
+  const column = marked.caret ?? start.column;
+  const pageLines = linesOf(text);
+  const best = longestIn(marked.text, column, marked.text.trim(), pageLines);
+  if (!best) return;
+  const candidates = pageLines.byContent.get(best.content) ?? [];
+  const frameLines = linesOf(rows.map((row) => row.text).join("\n"));
+  const scores = candidates.map((i) => agreement(pageLines, i, frameLines, g));
+  const top = Math.max(...scores);
+  const found =
+    candidates.length === 1
+      ? candidates[0]
+      : top > 0 && scores.filter((score) => score === top).length === 1
+        ? candidates[scores.indexOf(top)]
+        : undefined;
+  if (found === undefined) return;
+  const offset = (pageLines.starts[found] ?? 0) + column - best.at;
+  return createLocator(text).position(offset);
 }
 
 function occurrencesOf(text: string, part: string): number[] {

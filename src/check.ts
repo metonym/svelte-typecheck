@@ -159,14 +159,14 @@ const UNRESOLVED_MODULE = /^TS(2307|2732|2792|2882)$/;
 const OTHER_TYPES = /\n {2}There are types at .*/;
 
 /** The caches' shape, in each one's key: a new shape misses the old. */
-const CACHE_FORMAT = 3;
+const CACHE_FORMAT = 4;
 /** The last run's result, and a key to what it read. */
 const RESULT_CACHE = "result.json";
 interface ResultCache {
   key: string;
   /** The files the run's program imported, as far as ordering read them. */
   inputs: string[];
-  /** Their sizes and modification times, hashed. */
+  /** Their texts' hashes, hashed. */
   inputsKey: string;
   result: TypecheckResult;
 }
@@ -201,6 +201,12 @@ interface CompileCache {
   shapeKey?: string | undefined;
 }
 const hash = (text: string) => createHash("sha1").update(text).digest("hex");
+// perf: what a file is known by once its stat differs, across machines
+// too, in an out dir a CI cache restores. SHA-256 of carbon-components-
+// svelte's 1,249 inputs (5.8 MiB) takes 6.3 ms, where Bun.hash, which
+// Node doesn't have, takes 1.4 ms and reading them 86 ms.
+const contentHash = (text: string) =>
+  createHash("sha256").update(text).digest("base64url");
 /**
  * What every cache is kept by, besides its own inputs: the version, or run
  * from source, a hash of the source, as a change to it keeps the version.
@@ -672,6 +678,20 @@ function atPage(
       };
 }
 
+// Two passes' reports of one error, so it's reported once: the file,
+// range, severity and message, since each pass names its own source
+// and code.
+const sameErrorKey = (d: Diagnostic) =>
+  JSON.stringify([
+    d.file,
+    d.line,
+    d.column,
+    d.endLine ?? d.line,
+    d.endColumn ?? d.column,
+    d.severity,
+    d.message,
+  ]);
+
 /** The deepest folder that holds every path. */
 function commonDir(paths: string[]): string {
   let common = paths[0] ?? sep;
@@ -816,11 +836,19 @@ async function typecheckIn(
     ? programFiles(project)
     : [...files].sort(byFolder);
 
+  // What's read from each project file to order and report diagnostics,
+  // and each input's hash, kept so the next run reads only what changed.
+  const fileFacts = await factsCache(join(outDir, FACTS_CACHE), incremental);
   // Nothing the run reads has changed since the last one: its result. The
-  // files are known by their size and modification time, which a `stat`
+  // files are known by their texts, which a `stat` that's the last run's
   // gives without reading them.
   const resultPath = join(outDir, RESULT_CACHE);
   const projectDir = project.tsconfig ? dirname(project.tsconfig) : workspace;
+  // The installed packages, by their manifests' and lockfiles' text, so a
+  // touch of them changes nothing.
+  const packagesKey = incremental
+    ? await fileFacts.keysOf(packageFilesOf(projectDir))
+    : [];
   const last = incremental
     ? await readFile(resultPath, "utf-8")
         .then((text) => ownWrite<ResultCache>(JSON.parse(text)))
@@ -839,8 +867,9 @@ async function typecheckIn(
           version,
           configFingerprint(configDir, configFile),
           // A preprocessor's package, upgraded.
-          statsOf(packageFilesOf(projectDir)),
+          packagesKey,
         ]),
+        keysOf: (paths) => fileFacts.keysOf(paths),
         svelteDir,
         configDir,
         configFile,
@@ -874,7 +903,7 @@ async function typecheckIn(
           checker ? checkerEnv(checker) : [],
           configFingerprint(configDir, configFile),
           ...(pageSet ? [pageSet.key] : []),
-          statsOf([
+          await fileFacts.keysOf([
             ...files,
             ...pageFiles.map((page) => page.path),
             ...listedFiles,
@@ -897,9 +926,11 @@ async function typecheckIn(
   if (
     last?.key === runKey &&
     Array.isArray(last.inputs) &&
-    hash(JSON.stringify(statsOf(last.inputs))) === last.inputsKey
-  )
+    hash(JSON.stringify(await fileFacts.keysOf(last.inputs))) === last.inputsKey
+  ) {
+    await fileFacts.saveRefreshed();
     return { ...last.result, timings: { emit: 0, check: 0, compile: 0 } };
+  }
   // Started before the components are read, so a preprocessor that waits
   // on I/O, such as a formatter's cache, waits while they're read.
   const preprocessing: Promise<Page[]> =
@@ -908,7 +939,11 @@ async function typecheckIn(
       : Promise.resolve([]);
   preprocessing.catch(() => {});
   const texts = await Promise.all(
-    files.map((path) => limited(() => readFile(path, "utf-8"))),
+    files.map(
+      async (path) =>
+        fileFacts.textOf(path) ??
+        (await limited(() => readFile(path, "utf-8"))),
+    ),
   );
   // Generated code mirrors the sources under one root, so `rootDirs` maps
   // a relative import between them.
@@ -948,7 +983,7 @@ async function typecheckIn(
         .filter((i) => cache.entries[keys[i] ?? ""] === undefined)
     : [];
   // A Vite plugin's preprocessors are the installed package's.
-  const shapeKey = hash(JSON.stringify(statsOf(packageFilesOf(projectDir))));
+  const shapeKey = hash(JSON.stringify(packagesKey));
   const compileRequest: CompileRequest = {
     svelteDir,
     configDir,
@@ -1082,12 +1117,12 @@ async function typecheckIn(
   };
 
   const failed: TypecheckResult["failed"] = [];
+  // Pages whose script is JS, left out without `allowJs` as a JS
+  // component is: not counted as checked.
+  let jsPages = 0;
   const parseErrors: Diagnostic[] = [];
   const under = (path: string, dir: string) => path.startsWith(`${dir}${sep}`);
   const tsconfig = join(outDir, "tsconfig.json");
-  // What's read from each project file to order and report diagnostics,
-  // kept by its size and modification time for the next run.
-  const fileFacts = await factsCache(join(outDir, FACTS_CACHE), incremental);
   /**
    * Without `allowJs`, a JS component is an untyped JS module to its
    * importers, as svelte-check has it: each import of one from TypeScript.
@@ -1367,12 +1402,15 @@ async function typecheckIn(
         // A component that doesn't parse: svelte-check reports the parse error
         // from its checker too, and an import of it finds no default export.
         const isTs = TS_SCRIPT.test(texts[i] ?? "");
+        // Its whole range, as svelte-check has it, so it's the same error as
+        // the compiler's copy.
+        const end = positionOf(field(error, "end")) ?? start;
         effects.diagnostics.push({
           file: path,
           line: start.line,
           column: start.column + 1,
-          endLine: start.line,
-          endColumn: start.column + 1,
+          endLine: end.line,
+          endColumn: end.column + 1,
           severity: "error",
           source: isTs ? "ts" : "js",
           code: "-1",
@@ -1445,8 +1483,8 @@ async function typecheckIn(
       if (page.error !== undefined) {
         parseErrors.push({
           file: path,
-          line: 1,
-          column: 1,
+          line: page.errorAt?.line ?? 1,
+          column: page.errorAt?.column ?? 1,
           severity: "error",
           source: "svelte",
           code: "preprocess",
@@ -1476,6 +1514,7 @@ async function typecheckIn(
       if (cached && (!cached.genPath || existsSync(cached.genPath))) {
         for (const file of cached.files) written.add(file);
         parseErrors.push(...cached.diagnostics);
+        if (!cached.genPath && cached.lang === "js") jsPages++;
         if (cached.genPath && cached.lang) {
           let result: ReturnType<typeof emit> | undefined;
           outputs.set(cached.genPath, {
@@ -1546,7 +1585,12 @@ async function typecheckIn(
           ),
         );
       parseErrors.push(...effects.diagnostics);
-      if (result.lang === "js" && !project.allowJs) continue;
+      if (result.lang === "js" && !project.allowJs) {
+        // Kept without code: what the next run counts it by.
+        effects.lang = "js";
+        jsPages++;
+        continue;
+      }
       const genPath = join(
         genFrom,
         `++${basename(path)}.svelte.${result.isTs ? "ts" : "js"}`,
@@ -1805,7 +1849,8 @@ async function typecheckIn(
       checker,
       // A forwarded compiler option can be a deprecated one.
       extraArgs,
-      statsOf([...project.configFiles, ...packageFilesOf(projectDir)]),
+      incremental ? await fileFacts.keysOf(project.configFiles) : [],
+      packagesKey,
     ]),
   );
   const known = incremental
@@ -2355,9 +2400,16 @@ async function typecheckIn(
       code: "100001",
       message: `No svelte input files were found in config file '${asTypeScriptPath(project.tsconfig)}'. Did you forget to add svelte files to the 'include' in your ${basename(project.tsconfig)}? Specified 'include' paths were '${JSON.stringify(project.raw.include)}' and 'exclude' paths were '${JSON.stringify(project.raw.exclude)}'`,
     });
-  const reported = errorsOnly
-    ? diagnostics.filter((d) => d.severity === "error")
-    : diagnostics;
+  // A component that doesn't parse has its error from both passes, as in
+  // svelte-check: once here, as the compiler's, which names its code.
+  const compilerErrors = new Set(
+    diagnostics.filter((d) => d.source === "svelte").map(sameErrorKey),
+  );
+  const reported = diagnostics.filter(
+    (d) =>
+      (!errorsOnly || d.severity === "error") &&
+      (d.source === "svelte" || !compilerErrors.has(sameErrorKey(d))),
+  );
   // A reported file outside the listed ones comes after them.
   ordering.add(
     [...new Set(reported.map((d) => d.file))]
@@ -2395,7 +2447,8 @@ async function typecheckIn(
     components: files.length,
     ...(pageSet
       ? {
-          pages: sources.has("js") ? pageFiles.length : 0,
+          pages: sources.has("js") ? pageFiles.length - jsPages : 0,
+          uncheckedJsPages: jsPages,
           pageExtensions: pageSet.extensions,
         }
       : {}),
@@ -2420,25 +2473,28 @@ async function typecheckIn(
     .concat(packageComponents.map(({ manifest }) => manifest))
     // What the pages' preprocessors read.
     .concat(pageSet?.dependencies() ?? []);
-  if (incremental) await fileFacts.save();
   // A result with an import that resolved to nothing isn't kept: the file
   // it names can appear anywhere resolution looks, which nothing here stats.
   if (
     incremental &&
     (missingImports.length > 0 ||
       diagnostics.some((d) => UNRESOLVED_MODULE.test(d.code)))
-  )
+  ) {
+    await fileFacts.save();
     await rm(resultPath, { force: true });
-  else if (incremental)
+  } else if (incremental) {
+    const inputsKey = hash(JSON.stringify(await fileFacts.keysOf(inputs)));
+    await fileFacts.save();
     await writeFile(
       resultPath,
       JSON.stringify({
         key: runKey,
         inputs,
-        inputsKey: hash(JSON.stringify(statsOf(inputs))),
+        inputsKey,
         result,
       } satisfies ResultCache),
     );
+  }
   // Nothing of the run's left running once it returns.
   await cleared?.deleted;
   return result;
@@ -2457,6 +2513,9 @@ interface DeprecationsCache {
 interface Facts {
   /** Its size and modification time. */
   stat: string;
+  // Its text's hash, which a run after a checkout or a `touch` knows it by
+  // once the stat differs.
+  hash: string;
   /** Its imports' specifiers, in TypeScript's order. */
   specifiers?: string[];
   /** Its `.svelte` imports. */
@@ -2602,7 +2661,12 @@ const UNTYPED_PARAMS = UNTYPED_ARGS.split(", ")
   .map((p) => `${p} = any`)
   .join(", ");
 
-/** Facts about files, read once per change of a file's size or time. */
+/**
+ * Facts about files, read once per change of a file's text. A file is
+ * known as git's index knows it: by its size and modification time, and
+ * when those differ, by its text's hash, which keeps its facts when it
+ * matches the last run's and refreshes the stat it's known by.
+ */
 async function factsCache(path: string, enabled: boolean) {
   const entries: Record<string, Facts> = enabled
     ? await readFile(path, "utf-8")
@@ -2616,18 +2680,60 @@ async function factsCache(path: string, enabled: boolean) {
         .catch(() => ({}))
     : {};
   const used: Record<string, Facts> = {};
+  // Whether a stat was refreshed or a file hashed, so a run that keeps
+  // the last result saves them.
+  let refreshed = false;
   /** Each file's stat, once a run. */
   const stats = new Map<string, string>();
   const statOf = (file: string) => {
     let stat = stats.get(file);
     if (stat === undefined) {
-      stat = statsOf([file])[0] ?? "";
+      const found = statSync(file, { throwIfNoEntry: false });
+      stat = found ? `${found.size}:${found.mtimeMs}` : "";
       stats.set(file, stat);
     }
     return stat;
   };
   /** Texts `read` read, until `of` has what it needs from them. */
   const texts = new Map<string, string>();
+  // A file's facts as they stand: the last run's if its stat or its text
+  // is the same, else none yet. `undefined` for a file that's missing.
+  const factsOf = (file: string, text?: string): Facts | undefined => {
+    const stat = statOf(file);
+    if (!stat) return;
+    const last = used[file] ?? entries[file];
+    if (last?.stat === stat) return (used[file] = last);
+    const content = text ?? texts.get(file) ?? readText(file);
+    if (content === undefined) return;
+    const hash = contentHash(content);
+    refreshed = true;
+    return (used[file] =
+      last?.hash === hash ? { ...last, stat } : { stat, hash });
+  };
+  // `undefined` for a file gone since its stat, so its key says
+  // it's missing.
+  const readText = (file: string) => {
+    try {
+      return readFileSync(file, "utf-8");
+    } catch {
+      return undefined;
+    }
+  };
+  // The texts a stat can't vouch for, read at once rather than one at a
+  // time as they're needed, unless a file's facts have what's `wanted`.
+  const prefetch = (files: readonly string[], wanted: (f: Facts) => boolean) =>
+    Promise.all(
+      files.map(async (file) => {
+        const stat = statOf(file);
+        const facts = used[file] ?? entries[file];
+        if (!stat || (facts?.stat === stat && wanted(facts))) return;
+        if (texts.has(file)) return;
+        const text = await limited(() => readFile(file, "utf-8")).catch(
+          () => undefined,
+        );
+        if (text !== undefined) texts.set(file, text);
+      }),
+    );
   return {
     of<K extends "specifiers" | "svelteImports">(
       file: string,
@@ -2636,15 +2742,14 @@ async function factsCache(path: string, enabled: boolean) {
       /** The file's text, when it's known without reading it. */
       text?: string,
     ): NonNullable<Facts[K]> {
-      const stat = statOf(file);
-      let facts = used[file] ?? entries[file];
-      if (facts?.stat !== stat) facts = { stat };
-      used[file] = facts;
-      const value = (facts[kind] ??= compute(
-        text ?? texts.get(file) ?? readFileSync(file, "utf-8"),
-      ));
+      const facts = factsOf(file, text);
+      const content = () =>
+        text ?? texts.get(file) ?? readFileSync(file, "utf-8");
+      const value = facts
+        ? (facts[kind] ??= compute(content()))
+        : compute(content());
       // A run reads `specifiers` last: `svelteImports` comes first, if at all.
-      if (facts.specifiers) texts.delete(file);
+      if (facts?.specifiers) texts.delete(file);
       return value;
     },
     /**
@@ -2656,18 +2761,28 @@ async function factsCache(path: string, enabled: boolean) {
       files: string[],
       kind: "specifiers" | "svelteImports",
     ): Promise<void> {
-      await Promise.all(
-        files.map(async (file) => {
-          const facts = used[file] ?? entries[file];
-          if (facts?.stat === statOf(file) && facts[kind]) return;
-          if (texts.has(file)) return;
-          const text = await limited(() => readFile(file, "utf-8")).catch(
-            () => undefined,
-          );
-          if (text !== undefined) texts.set(file, text);
-        }),
-      );
+      await prefetch(files, (facts) => facts[kind] !== undefined);
     },
+    // Each file as a run's key holds it: by its text, `-` when it's
+    // missing. A stat that's the last run's gives its hash unread.
+    async keysOf(files: readonly string[]): Promise<string[]> {
+      await prefetch(files, () => true);
+      return files.map((file) => `${file}:${factsOf(file)?.hash ?? "-"}`);
+    },
+    // What the run read already, so it's read once.
+    textOf: (file: string): string | undefined => texts.get(file),
+    // After a run that keeps the last result: the stats it refreshed, so
+    // the next run knows the files unread again.
+    saveRefreshed: () =>
+      refreshed
+        ? writeFile(
+            path,
+            JSON.stringify({
+              format: CACHE_FORMAT,
+              entries: { ...entries, ...used },
+            }),
+          )
+        : Promise.resolve(),
     save: () =>
       writeFile(path, JSON.stringify({ format: CACHE_FORMAT, entries: used })),
   };
@@ -2715,14 +2830,6 @@ async function clearOutDir(
         ),
     ),
   };
-}
-
-/** Each file's size and modification time, or that it's missing. */
-function statsOf(paths: string[]): string[] {
-  return paths.map((path) => {
-    const stat = statSync(path, { throwIfNoEntry: false });
-    return stat ? `${path}:${stat.size}:${stat.mtimeMs}` : `${path}:-`;
-  });
 }
 
 const PACKAGE_FILES = [
