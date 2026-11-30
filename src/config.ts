@@ -44,13 +44,31 @@ const SVELTE_CONFIGS = [
     : []),
 ].map((ext) => `svelte.config.${ext}`);
 const SVELTE_CONFIG = /^svelte\.config\./;
+const VITE_CONFIG = /^vite\.config\./;
+// What a Svelte config has and a Vite config doesn't, so a file of
+// either, by another name, can be told apart without starting Vite.
+const SVELTE_CONFIG_KEYS = [
+  "compilerOptions",
+  "extensions",
+  "kit",
+  "onwarn",
+  "preprocess",
+  "vitePlugin",
+];
+const BUNFIG = "bunfig.toml";
+// Bun reads TOML and runs its plugins; Node, neither, so a run there
+// never looks for a bunfig.toml.
+const IN_BUN = typeof Bun !== "undefined";
 
 /**
  * The project's Svelte config, found as svelte-check finds it (through
  * `@sveltejs/load-config`): from `dir` up, a folder's vite.config first,
  * resolved by the project's own Vite for SvelteKit's or
- * vite-plugin-svelte's options, then its svelte.config. Nothing found, or
- * a config that fails to load, is no config.
+ * vite-plugin-svelte's options, then its svelte.config; under Bun, in a
+ * folder with neither, a Svelte plugin its bunfig.toml lists in
+ * `[serve.static] plugins`. A config file whose default export is a
+ * Svelte plugin is read through its `api.options`. Nothing found, or a
+ * config that fails to load, is no config.
  */
 export async function svelteConfigOf(
   dir: string,
@@ -74,7 +92,8 @@ export async function svelteConfigOf(
 
 /**
  * What the config found from `dir` (or `explicit`) depends on: every
- * vite.config and svelte.config from there up, each path and its text.
+ * vite.config and svelte.config from there up, and under Bun the
+ * bunfig.toml of each folder with neither, each path and its text.
  * Cheap to read, so a cache of the compiler pass can tell whether the
  * config changed without loading it.
  */
@@ -95,9 +114,15 @@ export function configFilesOf(dir: string, explicit?: string): string[] {
   if (explicit) return [explicit];
   const found: string[] = [];
   for (let at = dir; ; at = dirname(at)) {
+    const before = found.length;
     for (const name of [...VITE_CONFIGS, ...SVELTE_CONFIGS]) {
       const path = join(at, name);
       if (existsSync(path)) found.push(path);
+    }
+    // Read only where neither is, as `fromDir` reads it.
+    if (IN_BUN && found.length === before) {
+      const bunfig = join(at, BUNFIG);
+      if (existsSync(bunfig)) found.push(bunfig);
     }
     if (dirname(at) === at) return found;
   }
@@ -136,7 +161,16 @@ const firstIn = (dir: string, names: string[]) =>
   names.map((name) => join(dir, name)).find((path) => existsSync(path));
 
 async function fromFile(path: string): Promise<RawConfig | undefined> {
-  if (SVELTE_CONFIG.test(basename(path))) return fromSvelteConfig(path);
+  const name = basename(path);
+  if (SVELTE_CONFIG.test(name)) return fromSvelteConfig(path);
+  // perf: a Svelte config or plugin by another name, such as svelte-bun's
+  // module, is read without starting Vite (76 → 0.44 ms on Node, in a
+  // project with Vite 8); anything else is a Vite config.
+  if (!VITE_CONFIG.test(name)) {
+    const plain = await fromSvelteConfig(path);
+    if (isRecord(plain) && SVELTE_CONFIG_KEYS.some((key) => key in plain))
+      return plain;
+  }
   const result = await fromVite(dirname(path), path);
   return result === "error" ? undefined : (result ?? fromSvelteConfig(path));
 }
@@ -151,17 +185,63 @@ async function fromDir(dir: string): Promise<RawConfig | undefined> {
     if (svelte) return fromSvelteConfig(svelte);
     // A vite.config that fails, with no svelte.config beside it, ends
     // the search.
-    if (result === "error" || dirname(at) === at) return;
+    if (result === "error") return;
+    if (!vite && IN_BUN) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- the nearest folder with a config wins
+      const plugin = await fromBunfig(join(at, BUNFIG));
+      if (plugin) return plugin;
+    }
+    if (dirname(at) === at) return;
   }
 }
 
 async function fromSvelteConfig(path: string): Promise<RawConfig | undefined> {
   try {
-    return ((await import(pathToFileURL(path).href)) as { default?: RawConfig })
-      .default;
+    const config = (
+      (await import(pathToFileURL(path).href)) as { default?: RawConfig }
+    ).default;
+    return isSveltePlugin(config) ? config.api.options : config;
   } catch {
     return;
   }
+}
+
+// compat: a plugin says what it compiles with in `api.options`, as
+// vite-plugin-svelte's and svelte-bun's do; known by that shape, so any
+// plugin that follows them is read, whatever its name.
+function isSveltePlugin(
+  value: unknown,
+): value is { api: { options: RawConfig } } {
+  const options = field(field(value, "api"), "options");
+  return (
+    isRecord(options) && ("preprocess" in options || "extensions" in options)
+  );
+}
+
+// The first Svelte plugin of those a bunfig.toml's `[serve.static]
+// plugins` lists. Most bunfigs list none, so one without the word never
+// loads the module that parses it.
+async function fromBunfig(path: string): Promise<RawConfig | undefined> {
+  if (!existsSync(path)) return;
+  let text: string;
+  try {
+    text = readFileSync(path, "utf-8");
+  } catch {
+    return;
+  }
+  if (!text.includes("plugins")) return;
+  const { pluginsOf } = await import("./bunfig.ts");
+  for (const url of pluginsOf(text, dirname(path))) {
+    let plugin: unknown;
+    try {
+      // eslint-disable-next-line eslint/no-await-in-loop -- the first wins, and the rest aren't loaded
+      plugin = field(await import(url), "default");
+    } catch {
+      continue;
+    }
+    if (isSveltePlugin(plugin)) return plugin.api.options;
+  }
+  return;
 }
 
 interface VitePlugin {

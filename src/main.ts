@@ -24,7 +24,8 @@ svelte-check's options:
                             no TS or JS files
   --ignore <list>           With --no-tsconfig: paths to skip, relative to
                             the workspace, comma-separated
-  --config <path>           vite.config or svelte.config to read preprocessors
+  --config <path>           vite.config, svelte.config or a module exporting a
+                            Svelte plugin, to read preprocessors, extensions
                             and compilerOptions from (default: the nearest)
   --diagnostic-sources <list>
                             js, svelte and css, comma-separated (default: all;

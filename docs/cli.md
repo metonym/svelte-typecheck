@@ -29,7 +29,7 @@ or each as its own argument.
 | `--tsconfig <path>`           | tsconfig or jsconfig, relative to the workspace (default: the nearest from the workspace up). The components it includes are checked, and its TS and JS files' errors reported                                                                                                                                   |
 | `--no-tsconfig`               | Check every component under the workspace, and no TS or JS files                                                                                                                                                                                                                                                 |
 | `--ignore <list>`             | With `--no-tsconfig`: paths to skip, comma-separated                                                                                                                                                                                                                                                             |
-| `--config <path>`             | The vite.config or svelte.config to read preprocessors and `compilerOptions` from                                                                                                                                                                                                                                |
+| `--config <path>`             | The vite.config, svelte.config, or module whose default export is a Svelte plugin, to read preprocessors, `extensions` and `compilerOptions` from; see [The Svelte config](#the-svelte-config) |
 | `--diagnostic-sources <list>` | `js`, `svelte` and `css`, comma-separated (default: all). `js` alone checks types only and never compiles, which is faster, for when a linter such as [svelte-lint](https://github.com/metonym/svelte-lint) reports the compiler's warnings; it also drops the warnings of `.svelte.js` and `.svelte.ts` modules |
 | `--threshold error`           | Print errors only                                                                                                                                                                                                                                                                                                |
 | `--compiler-warnings <list>`  | `code:ignore` or `code:error`, comma-separated                                                                                                                                                                                                                                                                   |
@@ -117,7 +117,8 @@ A daemon:
 
 - serves one folder, built from one install of svelte-typecheck,
   and its runs one at a time.
-- starts again when its config (`svelte.config.*`, `vite.config.*`),
+- starts again when its config
+  (`svelte.config.*`, `vite.config.*`, and under Bun `bunfig.toml`),
   the lockfile or the installed Svelte changes, as it keeps them loaded.
 - runs the check here instead when it can't start or fails partway;
   its output is printed once the run ends, so nothing is printed twice.
@@ -133,6 +134,52 @@ svelte-typecheck stop
 
 Its socket and log are in a folder of the user's own
 (`$XDG_RUNTIME_DIR` or the temp folder), or a named pipe on Windows.
+
+## The Svelte config
+
+Preprocessors, `extensions` and `compilerOptions` come from the Svelte
+config, found as svelte-check finds it: from the workspace up,
+the first folder with a vite.config,
+read through the project's own Vite for SvelteKit's
+or vite-plugin-svelte's options, or a svelte.config.
+`--config <path>` names the file instead.
+
+A config file whose default export is a Svelte plugin is read through
+the plugin's `api.options`, for its `preprocess`,
+`extensions` and `compilerOptions`.
+A plugin is known by its shape, an `api.options` with `preprocess`
+or `extensions`, as svelte-bun's plugin has,
+so the module a `bunfig.toml` loads can be the config:
+
+```sh
+svelte-typecheck --config scripts/svelte.ts --pages
+```
+
+Under Bun, a folder with no vite.config and no svelte.config is checked
+for a `bunfig.toml` too.
+The first module its `[serve.static] plugins` lists whose default export
+is a Svelte plugin is the config, so such a project needs no `--config`.
+A folder's vite.config wins over its svelte.config,
+and both over its `bunfig.toml`.
+The modules in `preload` and `[test] preload` are never imported,
+as they register plugins when they load.
+Under Node, no `bunfig.toml` is read; `--config` works on both.
+
+svelte-bun's `api.options` holds the options its plugin was given,
+merged over `svelte.config.*`.
+It doesn't hold the compiler options svelte-bun adds per file
+when it compiles: `bunfig.toml`'s `[svelte-bun]` overrides
+and `SVELTE_BUN_COMPILER_OPTIONS`, which svelte-typecheck doesn't read.
+
+svelte-bun's plugin takes its `root` from the working directory
+unless it's given one, and reads `svelte.config.*`
+from there, so run svelte-typecheck from the project's folder.
+
+`--config` imports a file named anything but `vite.config.*`
+first: a default export that's a Svelte config or plugin is the config,
+and Vite never starts.
+Anything else, and every `vite.config.*`,
+is resolved by the project's own Vite.
 
 ## Pages
 
@@ -153,8 +200,8 @@ svelte-typecheck --pages
 svelte-typecheck found 2 errors and 0 warnings in 1 file, checked 807 components and 164 pages
 ```
 
-The extensions come from the config svelte-typecheck already reads
-(`--config`, or the nearest vite.config or svelte.config).
+The extensions come from the config svelte-typecheck already
+reads ([The Svelte config](#the-svelte-config)).
 A page is found as a component is, by the tsconfig's `include`
 and `exclude`, or with `--no-tsconfig` under the workspace
 less `--ignore`.

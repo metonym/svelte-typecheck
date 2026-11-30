@@ -51,6 +51,10 @@ const hash = (text: string) => createHash("sha1").update(text).digest("hex");
 // changes what the preprocessors make, so it's in the cache's key.
 const RELATIVE_IMPORT =
   /(?:\bfrom\s*|^\s*import\s*|\bimport\s*\(\s*)["'](\.\.?\/[^"']+)["']/gm;
+// compat: bunfig.toml lists its plugins as strings, not imports; its
+// `preload` modules are never loaded, so they aren't in the key.
+const BUNFIG_PLUGINS = /\bplugins\s*=\s*\[([^\]]*)\]/g;
+const RELATIVE_STRING = /["'](\.\.?\/[^"']+)["']/g;
 const SOURCE_EXTENSIONS = [".ts", ".js", ".mts", ".mjs", ".cts", ".cjs"];
 const JS_EXTENSION = /\.([cm]?)js$/;
 // Enough for a docs site's scripts, so a config that imports more is
@@ -74,7 +78,12 @@ function sourcesOf(dir: string, explicit?: string): string {
       continue;
     }
     parts.push(path, text);
-    for (const [, specifier = ""] of text.matchAll(RELATIVE_IMPORT)) {
+    const imports = path.endsWith("bunfig.toml")
+      ? [...text.matchAll(BUNFIG_PLUGINS)].flatMap(([, list = ""]) => [
+          ...list.matchAll(RELATIVE_STRING),
+        ])
+      : text.matchAll(RELATIVE_IMPORT);
+    for (const [, specifier = ""] of imports) {
       const target = resolve(dirname(path), specifier);
       const found = [
         target,
