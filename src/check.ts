@@ -19,6 +19,7 @@ import {
 } from "svelte-ast/lexer";
 
 import { version as TOOL_VERSION } from "../package.json";
+import { mapLimit } from "./bounded.ts";
 import {
   checkerArgs,
   checkerCommand,
@@ -938,6 +939,7 @@ async function typecheckIn(
       ? pageSet.preprocess(pageFiles)
       : Promise.resolve([]);
   preprocessing.catch(() => {});
+  // eslint-disable-next-line no-restricted-syntax -- each read waits for `limited`, a few files at a time
   const texts = await Promise.all(
     files.map(
       async (path) =>
@@ -1032,6 +1034,7 @@ async function typecheckIn(
           !path.includes(`${sep}node_modules${sep}`),
       )
     : [];
+  // eslint-disable-next-line no-restricted-syntax -- each read waits for `limited`, a few files at a time
   const moduleTexts = await Promise.all(
     modules.map((path) =>
       limited(() => readFile(path, "utf-8")).catch(() => ""),
@@ -2722,6 +2725,7 @@ async function factsCache(path: string, enabled: boolean) {
   // The texts a stat can't vouch for, read at once rather than one at a
   // time as they're needed, unless a file's facts have what's `wanted`.
   const prefetch = (files: readonly string[], wanted: (f: Facts) => boolean) =>
+    // eslint-disable-next-line no-restricted-syntax -- each read waits for `limited`, a few files at a time
     Promise.all(
       files.map(async (file) => {
         const stat = statOf(file);
@@ -2798,6 +2802,10 @@ function declarationsBeside(path: string): string[] {
   return JS_EXTENSION.test(path) ? [path.replace(JS_EXTENSION, ".d.$1ts")] : [];
 }
 
+// Old output folders deleted at once: more than stopped runs leave, so
+// every deletion starts right away.
+const OLD_OUT_DIRS = 8;
+
 /**
  * Empties `outDir` for a run that keeps nothing from the last: moved
  * aside, to a dot folder no glob enters, and deleted while the run goes
@@ -2820,13 +2828,12 @@ async function clearOutDir(
   }
   const names = await readdir(parent).catch(() => []);
   return {
-    deleted: Promise.all(
-      names
-        .filter((name) => name.startsWith(prefix))
-        .map((name) =>
-          rm(join(parent, name), { recursive: true, force: true }).catch(
-            () => {},
-          ),
+    deleted: mapLimit(
+      names.filter((name) => name.startsWith(prefix)),
+      OLD_OUT_DIRS,
+      (name) =>
+        rm(join(parent, name), { recursive: true, force: true }).catch(
+          () => {},
         ),
     ),
   };

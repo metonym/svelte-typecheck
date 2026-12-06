@@ -7,7 +7,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-import { preprocessMarkup } from "./compiler.ts";
+import { mapLimit } from "./bounded.ts";
+import { PREPROCESSING, preprocessMarkup } from "./compiler.ts";
 import { configFilesOf, type SvelteConfig, svelteConfigOf } from "./config.ts";
 import { limited } from "./limit.ts";
 import { createLocator } from "./output.ts";
@@ -157,49 +158,47 @@ export async function openPages(request: PagesRequest): Promise<{
       ...new Set(Object.values(next.entries).flatMap((e) => e.dependencies)),
     ],
     async preprocess(found) {
-      return Promise.all(
-        found.map(async ({ path, extension }) => {
-          const text = await limited(() => readFile(path, "utf-8"));
-          const key = hash(`${path}\0${text}`);
-          const hit = cached?.entries[key];
-          if (
-            hit &&
-            (await dependenciesKeyOf(hit.dependencies)) === hit.dependenciesKey
-          ) {
-            next.entries[key] = hit;
-            return { path, extension, text, ...hit };
-          }
-          const { preprocess = [] } = await loadConfig();
-          try {
-            const made = await preprocessMarkup(
-              text,
-              path,
-              svelteDir,
-              preprocess,
-            );
-            const dependencies = made.dependencies.map((dep) =>
-              resolve(dirname(path), dep),
-            );
-            const entry: CachedPage = {
-              code: made.code,
-              ...(made.mappings ? { mappings: made.mappings } : {}),
-              dependencies,
-              dependenciesKey: await dependenciesKeyOf(dependencies),
-            };
-            next.entries[key] = entry;
-            return { path, extension, text, ...entry };
-          } catch (error) {
-            return {
-              path,
-              extension,
-              text,
-              code: "",
-              error: messageOf(error),
-              errorAt: thrownAt(text, error),
-            };
-          }
-        }),
-      );
+      return mapLimit(found, PREPROCESSING, async ({ path, extension }) => {
+        const text = await limited(() => readFile(path, "utf-8"));
+        const key = hash(`${path}\0${text}`);
+        const hit = cached?.entries[key];
+        if (
+          hit &&
+          (await dependenciesKeyOf(hit.dependencies)) === hit.dependenciesKey
+        ) {
+          next.entries[key] = hit;
+          return { path, extension, text, ...hit };
+        }
+        const { preprocess = [] } = await loadConfig();
+        try {
+          const made = await preprocessMarkup(
+            text,
+            path,
+            svelteDir,
+            preprocess,
+          );
+          const dependencies = made.dependencies.map((dep) =>
+            resolve(dirname(path), dep),
+          );
+          const entry: CachedPage = {
+            code: made.code,
+            ...(made.mappings ? { mappings: made.mappings } : {}),
+            dependencies,
+            dependenciesKey: await dependenciesKeyOf(dependencies),
+          };
+          next.entries[key] = entry;
+          return { path, extension, text, ...entry };
+        } catch (error) {
+          return {
+            path,
+            extension,
+            text,
+            code: "",
+            error: messageOf(error),
+            errorAt: thrownAt(text, error),
+          };
+        }
+      });
     },
     async save() {
       if (!request.incremental) return;

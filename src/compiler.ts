@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads";
 
 import { lexComponent } from "svelte-ast/lexer";
 
+import { mapLimit } from "./bounded.ts";
 import {
   configNeedsChdir,
   type Preprocessor,
@@ -336,6 +337,12 @@ type Hook = "markup" | "script" | "style";
 const HOOKS: Hook[] = ["markup", "script", "style"];
 /** Preprocessors that never change code: SvelteKit's only warns. */
 const UNCHANGING = new Set(["sveltekit:warnings"]);
+
+// Components preprocessed at once, since a preprocessor may start a
+// transform for each (esbuild, Sass, PostCSS) and hold it in memory
+// until it ends.
+export const PREPROCESSING = 8;
+
 /** The tags Svelte's `preprocess` hands each hook, anywhere in the markup. */
 const TAG: Record<Exclude<Hook, "markup">, RegExp> = {
   script: /<script[\s/>]/i,
@@ -415,8 +422,10 @@ export async function compileAll(
   ) {
     return {
       shape,
-      results: await Promise.all(
-        request.components.map(({ source, filename }) =>
+      results: await mapLimit(
+        request.components,
+        PREPROCESSING,
+        ({ source, filename }) =>
           preprocessedDiagnostics(
             source,
             filename,
@@ -425,7 +434,6 @@ export async function compileAll(
             shape.preprocessed,
             shape.unconfigured,
           ),
-        ),
       ),
     };
   }
@@ -439,8 +447,10 @@ export async function compileAll(
   };
   return {
     shape: shapeOf(config),
-    results: await Promise.all(
-      request.components.map(({ source, filename }) =>
+    results: await mapLimit(
+      request.components,
+      PREPROCESSING,
+      ({ source, filename }) =>
         untouched(source, readers)
           ? preprocessedDiagnostics(
               source,
@@ -450,7 +460,6 @@ export async function compileAll(
               Boolean(config.preprocess),
             )
           : preprocessedDiagnostics(source, filename, svelteDir, config),
-      ),
     ),
   };
 }
@@ -599,6 +608,7 @@ export async function compileFiles(
   request: CompileFilesRequest,
 ): Promise<CompileFilesResult> {
   const { files, ...source } = request;
+  // eslint-disable-next-line no-restricted-syntax -- each read waits for `limited`, a few files at a time
   const components = await Promise.all(
     files.map(async ({ path, filename }) => ({
       source: await limited(() => readFile(path, "utf-8")),
