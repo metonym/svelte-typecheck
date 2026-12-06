@@ -442,16 +442,19 @@ function importResolver(
   paths: Record<string, string[]>,
   candidates: (target: string) => string[] = moduleCandidates,
 ) {
-  const exists = new Map<string, boolean>();
-  const isFile = (path: string) => {
-    let found = exists.get(path);
-    if (found === undefined) {
-      found = statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
-      exists.set(path, found);
+  const kinds = new Map<string, "file" | "other" | "missing">();
+  const readKind = (path: string) => {
+    let kind = kinds.get(path);
+    if (kind === undefined) {
+      const stats = statSync(path, { throwIfNoEntry: false });
+      kind =
+        stats === undefined ? "missing" : stats.isFile() ? "file" : "other";
+      kinds.set(path, kind);
     }
-    return found;
+    return kind;
   };
-  const fileAt = (target: string) => candidates(target).find(isFile);
+  const fileAt = (target: string) =>
+    candidates(target).find((path) => readKind(path) === "file");
   const throughRootDirs = (target: string) => {
     const from = rootDirs
       .filter((dir) => target.startsWith(`${dir}${sep}`))
