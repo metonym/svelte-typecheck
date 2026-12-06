@@ -10,6 +10,9 @@ export type {
   CompilerDiagnostic,
   Diagnostic,
   DiagnosticSource,
+  SvelteTypecheckErrorCode,
+  SvelteTypecheckErrorKind,
   TypecheckOptions,
   TypecheckResult,
 } from "./types.ts";
+export { SvelteTypecheckError } from "./unknown.ts";

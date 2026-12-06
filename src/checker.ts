@@ -3,7 +3,7 @@ import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { Checker } from "./types.ts";
-import { field, stringOf } from "./unknown.ts";
+import { field, stringOf, SvelteTypecheckError } from "./unknown.ts";
 
 /**
  * In the order picked when none is named: the project's own
@@ -264,7 +264,11 @@ export function forwardedArgs(checker: Checker, args: string[]): string[] {
   for (const arg of args) {
     const name = arg.split("=")[0]?.toLowerCase() ?? "";
     const hit = blocked.find(([, flags]) => flags.includes(name));
-    if (hit) throw new Error(`Can't pass ${arg} to ${checker}: ${hit[0]}`);
+    if (hit)
+      throw new SvelteTypecheckError(
+        "TC_BLOCKED_CHECKER_ARG",
+        `Can't pass ${arg} to ${checker}: ${hit[0]}`,
+      );
   }
   return args;
 }

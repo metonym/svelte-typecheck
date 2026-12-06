@@ -245,3 +245,46 @@ export declare function applyBaseline(
   baseline: Baseline,
   workspace: string,
 ): BaselineResult;
+
+/**
+ * What a caller does about an error: `usage`, svelte-typecheck was called
+ * wrong; `config`, the tsconfig named isn't there; `checker`, install the
+ * type checker, or read why it failed; `git`, git can't list the changed
+ * files; `other`, a svelte-typecheck bug, to report.
+ */
+export type SvelteTypecheckErrorKind =
+  "usage" | "config" | "checker" | "git" | "other";
+
+/**
+ * Which failure it is, stable across releases: a code is never reused for
+ * another meaning.
+ */
+export type SvelteTypecheckErrorCode =
+  /** `tsconfig` names a file that isn't there. */
+  | "TC_TSCONFIG_NOT_FOUND"
+  /** An `ignore` pattern with a `*` other than `**` at its start or end. */
+  | "TC_INVALID_IGNORE"
+  /** A checker argument that would break the run, as `--watch`. */
+  | "TC_BLOCKED_CHECKER_ARG"
+  /** No type checker installed, or not the one `checker` names. */
+  | "TC_NO_CHECKER"
+  /** The checker exited with an error and reported none: its output says why. */
+  | "TC_CHECKER_FAILED"
+  /** The code generated from a component doesn't parse: a bug. */
+  | "TC_EMIT_INVALID"
+  /** git failed listing the changed files; the message carries its words. */
+  | "TC_GIT_FAILED";
+
+/**
+ * An error svelte-typecheck names: its `code` says which failure, its
+ * `kind` what to do.
+ */
+export declare class SvelteTypecheckError extends Error {
+  readonly code: SvelteTypecheckErrorCode;
+  readonly kind: SvelteTypecheckErrorKind;
+  constructor(
+    code: SvelteTypecheckErrorCode,
+    message: string,
+    options?: ErrorOptions,
+  );
+}

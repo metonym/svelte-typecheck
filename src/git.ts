@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
+import { SvelteTypecheckError } from "./unknown.ts";
+
 const LINE_BREAK = /\r?\n/;
 
 function git(args: string[], cwd: string): string {
   const result = spawnSync("git", args, { cwd, encoding: "utf-8" });
   if (result.status !== 0)
-    throw new Error(
+    throw new SvelteTypecheckError(
+      "TC_GIT_FAILED",
       `git ${args.join(" ")} failed: ${(result.stderr || result.error?.message || "").trim()}`,
     );
   return result.stdout;

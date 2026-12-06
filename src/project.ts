@@ -11,7 +11,7 @@ import {
 } from "node:path";
 
 import { glob, matcher } from "./glob.ts";
-import { field, isRecord } from "./unknown.ts";
+import { field, isRecord, SvelteTypecheckError } from "./unknown.ts";
 
 const LINE_COMMENT = /\/\/[^\n]*/g;
 const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
@@ -374,7 +374,10 @@ export function projectOf(options: ProjectOptions): Project {
   const { workspace } = options;
   const tsconfig = tsconfigOf(workspace, options.tsconfig);
   if (options.tsconfig && tsconfig && !existsSync(tsconfig))
-    throw new Error(`Could not find tsconfig/jsconfig file at ${tsconfig}`);
+    throw new SvelteTypecheckError(
+      "TC_TSCONFIG_NOT_FOUND",
+      `Could not find tsconfig/jsconfig file at ${tsconfig}`,
+    );
 
   if (!tsconfig) {
     const isIgnored = ignoreMatcher(options.ignore ?? []);
@@ -672,10 +675,12 @@ function ignoreMatcher(patterns: string[]): (path: string) => boolean {
     if (pattern.endsWith("**")) pattern = pattern.slice(0, -2);
     if (pattern.startsWith("**")) {
       const rest = pattern.slice(2);
-      if (rest.includes("*")) throw new Error(INVALID_IGNORE);
+      if (rest.includes("*"))
+        throw new SvelteTypecheckError("TC_INVALID_IGNORE", INVALID_IGNORE);
       return (path: string) => path.includes(rest);
     }
-    if (pattern.includes("*")) throw new Error(INVALID_IGNORE);
+    if (pattern.includes("*"))
+      throw new SvelteTypecheckError("TC_INVALID_IGNORE", INVALID_IGNORE);
     return (path: string) => path.startsWith(pattern);
   });
   return (path) => tests.some((test) => test(path));

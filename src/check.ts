@@ -66,6 +66,7 @@ import { shim } from "./shims.ts";
 import type {
   CompilerDiagnostic,
   Diagnostic,
+  SvelteTypecheckErrorCode,
   TypecheckOptions,
   TypecheckResult,
 } from "./types.ts";
@@ -76,6 +77,7 @@ import {
   ownWrite,
   positionOf,
   stringOf,
+  SvelteTypecheckError,
 } from "./unknown.ts";
 
 /**
@@ -274,7 +276,12 @@ const OLD_MODULES = new Set([
  * Thrown when generated code doesn't parse: an emitter bug, not a
  * type error.
  */
-export class EmitError extends Error {}
+export class EmitError extends SvelteTypecheckError {
+  constructor(message: string, options?: ErrorOptions) {
+    const code: SvelteTypecheckErrorCode = "TC_EMIT_INVALID";
+    super(code, message, options);
+  }
+}
 
 /**
  * A Windows shell argument, quoted when it has a space or a
@@ -782,7 +789,8 @@ async function typecheckIn(
   const native = command ? nativeCommand(command) : undefined;
   // The compiler's diagnostics alone run no checker, so need none.
   if (sources.has("js") && !(checker && command))
-    throw new Error(
+    throw new SvelteTypecheckError(
+      "TC_NO_CHECKER",
       `No type checker found: install \`typescript\` (or one of ${CHECKERS.slice(1).join(", ")}), or name one with \`checker\`.`,
     );
   // Checked before any work, so a blocked flag fails at once.
@@ -2029,7 +2037,8 @@ async function typecheckIn(
   // binary, say, or a crash. Its output says why, and the run must fail,
   // not report a clean result and cache it.
   if (code !== 0 && raw.length === 0)
-    throw new Error(
+    throw new SvelteTypecheckError(
+      "TC_CHECKER_FAILED",
       `The ${checker} checker exited with code ${code} and reported no errors:\n${text.trim()}`,
     );
 
