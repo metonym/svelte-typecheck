@@ -202,10 +202,11 @@ interface CompileCache {
   shapeKey?: string | undefined;
 }
 const hash = (text: string) => createHash("sha1").update(text).digest("hex");
-// perf: what a file is known by once its stat differs, across machines
-// too, in an out dir a CI cache restores. SHA-256 of carbon-components-
-// svelte's 1,249 inputs (5.8 MiB) takes 6.3 ms, where Bun.hash, which
-// Node doesn't have, takes 1.4 ms and reading them 86 ms.
+// perf[content hash]: what a file is known by once its stat differs,
+// across machines too, in an out dir a CI cache restores. SHA-256 of
+// as many inputs as carbon-components-svelte has, 1,249 (5.8 MiB),
+// takes 3.4 ms, where Bun.hash, which Node doesn't have, takes 0.35 ms
+// and reading carbon's took 86 ms.
 const contentHash = (text: string) =>
   createHash("sha256").update(text).digest("base64url");
 /**

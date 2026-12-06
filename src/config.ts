@@ -163,9 +163,10 @@ const firstIn = (dir: string, names: string[]) =>
 async function fromFile(path: string): Promise<RawConfig | undefined> {
   const name = basename(path);
   if (SVELTE_CONFIG.test(name)) return fromSvelteConfig(path);
-  // perf: a Svelte config or plugin by another name, such as svelte-bun's
-  // module, is read without starting Vite (76 → 0.44 ms on Node, in a
-  // project with Vite 8); anything else is a Vite config.
+  // perf[a Svelte plugin by --config]: a Svelte config or plugin by
+  // another name, such as svelte-bun's module, is read without starting
+  // Vite (63 → 0.51 ms on Bun and 76 → 0.44 on Node, in a project with
+  // Vite 8); anything else is a Vite config.
   if (!VITE_CONFIG.test(name)) {
     const plain = await fromSvelteConfig(path);
     if (isRecord(plain) && SVELTE_CONFIG_KEYS.some((key) => key in plain))
