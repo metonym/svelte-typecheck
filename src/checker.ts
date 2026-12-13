@@ -160,7 +160,17 @@ export async function nativeCommand(
     const mod: unknown = await import(pathToFileURL(lookup).href);
     const getExePath = field(mod, "default");
     if (typeof getExePath !== "function") return command;
-    const exe: unknown = Reflect.apply(getExePath, undefined, []);
+    // TypeScript 7.1 and tsrs 7.1's take Node's modules as an argument,
+    // so the lookup loads outside Node too; earlier ones ignore it.
+    const [fs, module, path, url] = await Promise.all([
+      import("node:fs"),
+      import("node:module"),
+      import("node:path"),
+      import("node:url"),
+    ]);
+    const exe: unknown = Reflect.apply(getExePath, undefined, [
+      { fs, module, path, url },
+    ]);
     return typeof exe === "string"
       ? { ...command, command: exe, prefix: [] }
       : command;
