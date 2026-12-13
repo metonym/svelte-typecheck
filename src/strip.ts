@@ -33,7 +33,7 @@ function isNode(value: unknown): value is AnyNode {
   );
 }
 
-/** Syntax that has a runtime meaning, so it can't be blanked to JavaScript. */
+// Syntax that has a runtime meaning, so it can't be blanked to JavaScript.
 const UNSUPPORTED = new Set([
   "TSEnumDeclaration",
   "TSParameterProperty",
@@ -42,7 +42,6 @@ const UNSUPPORTED = new Set([
   "Decorator",
 ]);
 
-/** Whole statements and members that are only types. */
 const TYPE_ONLY = new Set([
   "TSInterfaceDeclaration",
   "TSTypeAliasDeclaration",
@@ -50,7 +49,7 @@ const TYPE_ONLY = new Set([
   "TSIndexSignature",
 ]);
 
-/** Fields that hold only types, blanked as they are. */
+// Blanked whole and never walked, since they hold only types.
 const TYPE_FIELDS = [
   "typeAnnotation",
   "returnType",
@@ -63,13 +62,11 @@ const TYPE_FIELDS = [
 const MODIFIERS =
   /\b(?:public|private|protected|readonly|override|abstract|declare)\b/g;
 
-/**
- * A `.svelte.ts` module as JavaScript, with each piece of TypeScript
- * syntax replaced by spaces, so every position in it is the source's.
- * Svelte's `compileModule` parses only JavaScript. Undefined for syntax
- * that has a runtime meaning (an `enum`, a parameter property), or for
- * a module that isn't JavaScript once blanked.
- */
+// Svelte's `compileModule` parses only JavaScript, so each piece of
+// TypeScript syntax is replaced by spaces, and every position in the
+// result is the source's. Undefined for syntax that has a runtime meaning
+// (an `enum`, a parameter property), or for a module that isn't
+// JavaScript once blanked.
 export function blankTypes(source: string): string | undefined {
   let program;
   try {
@@ -82,7 +79,6 @@ export function blankTypes(source: string): string | undefined {
     for (let i = start; i < end; i++)
       if (out[i] !== "\n" && out[i] !== "\r") out[i] = " ";
   };
-  /** Blanks `char`, the first one at or after `from` past whitespace. */
   const blankNext = (from: number, char: string) => {
     let i = from;
     while (i < source.length && /\s/.test(source[i] ?? "")) i++;
@@ -192,7 +188,6 @@ export function blankTypes(source: string): string | undefined {
     for (const [key, value] of Object.entries(node))
       if (key !== "loc" && !TYPE_FIELDS.includes(key)) visit(value, node);
   };
-  /** Blanks the last `char` before `end`, past whitespace. */
   const blankBefore = (end: number, char: string) => {
     let i = end - 1;
     while (i > 0 && /\s/.test(source[i] ?? "")) i--;
@@ -210,7 +205,8 @@ export function blankTypes(source: string): string | undefined {
   return code;
 }
 
-/** Whether a `namespace` holds only types, which TypeScript erases. */
+// TypeScript erases a `namespace` that holds only types, so only that one
+// can be blanked.
 function typesOnly(node: AnyNode): boolean {
   const body = node.body;
   if (!body) return true;

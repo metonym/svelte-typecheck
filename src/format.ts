@@ -32,10 +32,8 @@ interface Colors {
   magenta(text: string): string;
 }
 
-/**
- * ANSI colors, as picocolors decides them: a flag, then
- * `NO_COLOR`/`FORCE_COLOR`, then a TTY.
- */
+// compat: decided as picocolors does: a flag, then
+// `NO_COLOR`/`FORCE_COLOR`, then a TTY.
 export function colors(force: boolean | undefined): Colors {
   const env = process.env;
   const enabled =
@@ -56,15 +54,11 @@ export function colors(force: boolean | undefined): Colors {
   };
 }
 
-/** Lines `from` to `to` (1-based) of a file, or `""` when it can't be read. */
+// 1-based, since a diagnostic's lines are.
 function lineOf(text: string, line: number): string {
   return text.split("\n")[line - 1] ?? "";
 }
 
-/**
- * The line before, the line with the range highlighted, and the
- * line after.
- */
 function codeFrame(d: Diagnostic, c: Colors): string {
   let text: string;
   try {
@@ -95,10 +89,9 @@ function codeFrame(d: Diagnostic, c: Colors): string {
   return `${before}${middle}\n${after}`;
 }
 
-/**
- * `bun check`'s frame for a coding agent: the line before, the line with
- * carets under the range, and the line after, each with its number.
- */
+// compat: `bun check`'s frame for a coding agent: the line before, the
+// line with carets under the range, and the line after, each with
+// its number.
 function agentFrame(d: Diagnostic): string[] {
   let lines: string[];
   try {
@@ -126,20 +119,16 @@ function agentFrame(d: Diagnostic): string[] {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/**
- * The numeric code svelte-check reports for a TypeScript error, else
- * the compiler's.
- */
+// compat: svelte-check reports a TypeScript error's code as a number, and
+// the compiler's as it is.
 function codeOf(d: Diagnostic): string | number {
   if (d.code.startsWith("TS")) return Number(d.code.slice(2));
   return NUMERIC.test(d.code) ? Number(d.code) : d.code;
 }
 const NUMERIC = /^-?\d+$/;
 
-/**
- * svelte-check names a diagnostic's source except for a TS or JS file's
- * type error.
- */
+// compat: svelte-check names a diagnostic's source except for a TS or JS
+// file's type error.
 function sourceOf(d: Diagnostic): string | undefined {
   return d.file.endsWith(".svelte") || d.source === "svelte"
     ? d.source
@@ -149,7 +138,7 @@ function sourceOf(d: Diagnostic): string | undefined {
 const COMPILER_CODE = /^[a-z][\w-]*[-_][\w-]*$/;
 const DASH = /-/g;
 
-/** svelte-check's link to a compiler warning's or error's docs. */
+// compat: svelte-check links a compiler warning or error to its docs.
 function codeDescriptionOf(d: Diagnostic): { href: string } | undefined {
   if (d.source !== "svelte" || !COMPILER_CODE.test(d.code)) return;
   const page =
@@ -193,17 +182,14 @@ const checkedOf = (summary: Summary) =>
 
 const DRIVE = /^[A-Z]:/;
 
-/**
- * A workspace as svelte-check prints it: a file URI's path, whose drive
- * letter is lowercase on Windows.
- */
+// compat: svelte-check prints a workspace as a file URI's path, whose
+// drive letter is lowercase on Windows.
 function displayed(workspace: string): string {
   return process.platform === "win32"
     ? workspace.replace(DRIVE, (drive) => drive.toLowerCase())
     : workspace;
 }
 
-/** human's summary: the count of errors, warnings and files, colored. */
 function humanSummary(
   summary: Summary,
   write: (text: string) => void,
@@ -230,10 +216,9 @@ interface Writer {
   failure(error: Error): void;
 }
 
-/**
- * Writes a run as svelte-check would, to `write`; a notice in the machine
- * formats to `warn`.
- */
+// compat: writes a run as svelte-check would, to `write`. A notice in the
+// machine formats goes to `warn`, so it stays out of the lines a
+// tool parses.
 export function writer(
   format: OutputFormat,
   write: (text: string) => void,
@@ -325,10 +310,8 @@ export function writer(
   };
 }
 
-/**
- * Writes a run as `bun check` does for a coding agent: each problem as a
- * tag with its source lines, then one summary line.
- */
+// compat: writes a run as `bun check` does for a coding agent: each
+// problem as a tag with its source lines, then one summary line.
 function agentWriter(write: (text: string) => void) {
   return {
     start(_workspace: string, _clearScreen = false) {},
@@ -375,19 +358,17 @@ function agentWriter(write: (text: string) => void) {
   };
 }
 
-/** A workflow command's message, with what would end it escaped. */
+// spec: escapes what would end a workflow command's message.
 const escapeData = (text: string) =>
   text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-/** A workflow command's property, which a `:` or `,` would end too. */
+// spec: a workflow command's property ends at a `:` or `,` too.
 const escapeProperty = (text: string) =>
   escapeData(text).replace(/:/g, "%3A").replace(/,/g, "%2C");
 
-/**
- * Writes a run as GitHub Actions workflow commands, which a PR shows on
- * its diff: `::error file=…,line=…::message`. A file is relative to
- * `GITHUB_WORKSPACE`, the repository's root, so a project in a subfolder
- * annotates the right file. The summary is human's.
- */
+// GitHub Actions workflow commands, since a PR shows them on its diff:
+// `::error file=…,line=…::message`. A file is relative to
+// `GITHUB_WORKSPACE`, the repository's root, so a project in a subfolder
+// annotates the right file. The summary is human's.
 function githubWriter(write: (text: string) => void, c: Colors) {
   // Diagnostics' paths are real, so the root must be too: on macOS,
   // /tmp is a link to /private/tmp.

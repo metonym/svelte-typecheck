@@ -80,90 +80,75 @@ import {
   SvelteTypecheckError,
 } from "./unknown.ts";
 
-/**
- * `path(line,col): error TSxxxx: message`, as tsc, tsgo, tsrs and
- * `bun check` print.
- */
+// compat: `path(line,col): error TSxxxx: message`, as tsc, tsgo, tsrs and
+// `bun check` print.
 const DIAGNOSTIC = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/;
 const CONTINUATION = /^\s+\S/;
 const GLOBAL_DIAGNOSTIC = /^error (TS\d+): (.*)$/;
 const TS_MODULE = /\.[cm]?tsx?$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
-/** A comment that hides the next line's error from TypeScript. */
 const TS_DIRECTIVE = /^\s*\/\/\s*@ts-(ignore|expect-error)\b/;
 const LINE_BREAK = /\r?\n/;
 const JS_FILE = /\.[cm]?jsx?$/;
-/** Errors that stop a checker before it type-checks anything. */
+// compat: TypeScript's codes for errors that stop a checker before it
+// type-checks anything.
 const SYNTAX_CODE = /^TS[18]\d{3}$/;
 const STOPPED = /Stopped before type checking/;
-/**
- * A deprecated option's error, and the `ignoreDeprecations` that
- * silences it.
- */
+// compat: TypeScript's error for a deprecated option, which names the
+// `ignoreDeprecations` that silences it.
 const IGNORE_DEPRECATIONS =
   /is deprecated .*"ignoreDeprecations": "(\d+\.\d+)"/;
-/**
- * tsgo's hint for a removed `baseUrl`: its folder, relative to
- * our tsconfig.
- */
+// compat: tsgo's hint for a removed `baseUrl`, which names its folder
+// relative to our tsconfig.
 const BASE_URL_HINT = /"paths": \{"\*": \["(.*?)(\/\*)"\]\}/;
-/** The option an option's error names: `baseUrl`, `target=ES5`. */
+// compat: an option's error names it alone (`'baseUrl'`) or with its
+// value (`'target=ES5'`).
 const OPTION_NAME = /^Option '([^'=]+)/;
 const TS_SCRIPT = /<script\b[^>]*\blang=["']?(ts|typescript)\b/;
-/**
- * `A.d.svelte`, `A.d.svelte.ts`, `++A.svelte.ts` and `A.svelte.js`:
- * `A.svelte`'s code.
- */
+// Each name the code for `A.svelte` takes (`A.d.svelte`, `A.d.svelte.ts`,
+// `++A.svelte.ts`, `A.svelte.js`), so a message naming one names
+// `A.svelte` instead.
 const GENERATED_NAME =
   /(?:\+\+)?([^/\\]+?)(?:\.d\.svelte(?:\.ts)?|\.svelte\.[jt]s)$/;
 const DRIVE_PATH = /\b[A-Z]:\//g;
-/**
- * An untyped package's import (TS7016), whose package has types the
- * import can't use: TypeScript says where. svelte-check's resolver
- * passes on only what an import resolved to, so its TypeScript gives
- * the line for a package with no types.
- */
+// compat: an untyped package's import (TS7016), whose package has types
+// the import can't use: TypeScript says where. svelte-check's resolver
+// passes on only what an import resolved to, so its TypeScript gives the
+// line for a package with no types.
 const UNUSABLE_TYPES =
   /^(Could not find a declaration file for module '([^']*)'\..*)\n {2}There are types at .*$/;
-/** A package's name in a module specifier: `@scope/name` or `name`. */
 const PACKAGE_NAME = /^(?:@[^/]+\/)?[^/]+/;
 const toPosix = (path: string) => path.split(sep).join("/");
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A type error, which a checker reports only once the program parses. */
+// A type error, which a checker reports only once the program parses.
 const TYPE_CODE = /^TS[2-7]\d{3}$/;
-/**
- * What an error's range covers past its start: an identifier, number
- * or string.
- */
+// An error's range spans only this past its start, as the editor
+// underlines it: an identifier, number or string.
 const TOKEN = /^(?:[\w$]+|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)/;
 
-/**
- * "No overload matches this call", or a wrong argument:
- * to `$$check.store`.
- */
+// compat: "No overload matches this call", or a wrong argument, which
+// TypeScript reports on `$$check.store` for a `$name` that isn't a store.
 const STORE_ERROR = /^TS(2769|2345)$/;
-/** Unused label, and an unused comma operand. */
+// compat: an unused label, and an unused comma operand, which a `$:`
+// statement makes and svelte-check filters out.
 const REACTIVE_NOISE = /^TS(7028|2695)$/;
-/** "An object literal cannot have multiple properties with the same name." */
+// compat: "An object literal cannot have multiple properties with the
+// same name.", which a repeated `on:` makes.
 const REPEATED_KEY = "TS1117";
-/**
- * "Cannot find module": an import that resolved to nothing, whose file
- * can appear where no input the result cache keys on changes.
- */
+// "Cannot find module": an import that resolved to nothing, whose file
+// can appear where no input the result cache keys on changes, so a
+// result with one isn't kept.
 const UNRESOLVED_MODULE = /^TS(2307|2732|2792|2882)$/;
-/**
- * The line TypeScript adds to "Cannot find module" when it found types
- * the import can't use. svelte-check's resolver passes on only what an
- * import resolved to, so its TypeScript never adds it.
- */
+// The line TypeScript adds to "Cannot find module" when it found types
+// the import can't use. svelte-check's resolver passes on only what an
+// import resolved to, so its TypeScript never adds it.
 const OTHER_TYPES = /\n {2}There are types at .*/;
 
-/** The caches' shape, in each one's key: a new shape misses the old. */
+// In each cache's key, so a new shape misses the old.
 const CACHE_FORMAT = 4;
-/** The last run's result, and a key to what it read. */
 const RESULT_CACHE = "result.json";
 interface ResultCache {
   key: string;
@@ -173,7 +158,8 @@ interface ResultCache {
   inputsKey: string;
   result: TypecheckResult;
 }
-/** What generating each component did, for an incremental run. */
+// What generating each component did, so an incremental run regenerates
+// only what changed.
 const EMIT_CACHE = "emit-cache.json";
 interface EmitEffects {
   /** The files it wrote. */
@@ -192,7 +178,6 @@ interface EmitCache {
   /** By a hash of a component's path and text. */
   entries: Record<string, EmitEffects>;
 }
-/** The compiler pass's last results, by component. */
 const COMPILE_CACHE = "compile-cache.json";
 interface CompileCache {
   /** svelte-typecheck's version, Svelte's and the config's. */
@@ -211,10 +196,8 @@ const hash = (text: string) => createHash("sha1").update(text).digest("hex");
 // and reading carbon's took 86 ms.
 const contentHash = (text: string) =>
   createHash("sha256").update(text).digest("base64url");
-/**
- * What every cache is kept by, besides its own inputs: the version, or run
- * from source, a hash of the source, as a change to it keeps the version.
- */
+// Run from source, a hash of the source, since a change to it keeps the
+// version; every cache is kept by this, besides its own inputs.
 const TOOL_KEY = import.meta.url.endsWith(".ts")
   ? hash(
       glob(import.meta.dirname, ["**/*.ts"])
@@ -222,12 +205,14 @@ const TOOL_KEY = import.meta.url.endsWith(".ts")
         .join("\0"),
     )
   : TOOL_VERSION;
-/** Components to compile before the compiler's pass moves to a worker. */
+// A worker's start is worth it only with this many components to compile
+// beside the code this thread generates.
 const OFF_THREAD_AT = 16;
-/** The files the last incremental run wrote. */
+// The files the last incremental run wrote, so this one can remove code
+// for a component that's gone.
 const MANIFEST = "manifest.json";
 
-/** svelte-check's compiler options with no tsconfig. */
+// compat: svelte-check's compiler options with no tsconfig.
 const DEFAULT_COMPILER_OPTIONS = {
   allowJs: true,
   noEmit: true,
@@ -240,12 +225,10 @@ const DEFAULT_COMPILER_OPTIONS = {
   moduleResolution: "bundler",
 };
 
-/**
- * The options svelte-check changes before it checks: a `target` below
- * ES2015, and a `module` for which a component's `import.meta` or
- * top-level `await` isn't valid. An unset `moduleResolution`, which it
- * makes `node10`, is `bundler` here: TypeScript 7 removed `node10`.
- */
+// compat: the options svelte-check changes before it checks: a `target`
+// below ES2015, and a `module` for which a component's `import.meta` or
+// top-level `await` isn't valid. An unset `moduleResolution`, which it
+// makes `node10`, is `bundler` here: TypeScript 7 removed `node10`.
 function svelteCheckOptions(options: Project["options"]) {
   const target = options.target?.toLowerCase();
   const module = options.module?.toLowerCase();
@@ -283,10 +266,8 @@ export class EmitError extends SvelteTypecheckError {
   }
 }
 
-/**
- * A Windows shell argument, quoted when it has a space or a
- * special character.
- */
+// compat: the Windows shell splits an argument at a space and reads these
+// as its own, so an argument with any is quoted.
 const SHELL_SPECIAL = /[\s"&|<>^()%!]/;
 const quote = (arg: string) =>
   SHELL_SPECIAL.test(arg) ? `"${arg.replaceAll('"', '""')}"` : arg;
@@ -324,13 +305,12 @@ interface RawDiagnostic {
   message: string;
 }
 
-/** Errors as the checker prints them, multi-line messages joined. */
 function parseDiagnostics(text: string): RawDiagnostic[] {
   const found: RawDiagnostic[] = [];
   let continues = false;
   for (const line of text.split(LINE_BREAK)) {
     const m = DIAGNOSTIC.exec(line);
-    // An error with no file: an option's, or a root file's.
+    // Else an error with no file: an option's, or a root file's.
     const global = m ? null : GLOBAL_DIAGNOSTIC.exec(line);
     if (m)
       found.push({
@@ -359,10 +339,9 @@ function parseDiagnostics(text: string): RawDiagnostic[] {
   return found;
 }
 
-/**
- * Where TypeScript puts an option's error in a tsconfig: at the option,
- * else, when a base sets it, at `compilerOptions`, else at the start.
- */
+// compat: where TypeScript puts an option's error in a tsconfig: at the
+// option, else, when a base sets it, at `compilerOptions`, else at
+// the start.
 function optionOffset(tsconfig: string, message: string): number {
   const name = OPTION_NAME.exec(message)?.[1];
   for (const key of name ? [name, "compilerOptions"] : ["compilerOptions"]) {
@@ -376,19 +355,16 @@ const STATIC_IMPORT = /(?:\bfrom\s*|^\s*import\s*)["']([^"']+)["']/gm;
 const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 const JS_EXTENSION = /\.([cm]?)js(x?)$/;
 
-/**
- * Files in TypeScript's program order: roots as it lists a folder (files
- * before subfolders, by name), each after the files it imports: its static
- * imports, then its `import()`s and import types, as TypeScript collects
- * them. Roots can be added later, after those visited, as more files
- * turn up.
- */
+// compat: TypeScript's program order: roots as it lists a folder (files
+// before subfolders, by name), each after the files it imports: its
+// static imports, then its `import()`s and import types, as TypeScript
+// collects them. Roots can be added later, after those visited, as more
+// files turn up.
 function programOrder(
   specifiersOf: (path: string) => string[],
   resolveImport: (from: string, specifier: string) => string | undefined,
 ) {
   const order = new Map<string, number>();
-  /** Each file's imports, filled in as it's read. */
   const imports = new Map<string, Set<string>>();
   let next = 0;
   const visit = (path: string) => {
@@ -411,7 +387,8 @@ function programOrder(
   };
 }
 
-/** `./a.js` names `./a.ts`, `./a.d.ts` too, as TypeScript resolves it. */
+// compat: `./a.js` names `./a.ts` and `./a.d.ts` too, as TypeScript
+// resolves it.
 const moduleCandidates = (target: string) =>
   [
     target,
@@ -424,11 +401,9 @@ const moduleCandidates = (target: string) =>
     join(target, "index.js"),
   ].filter((path) => !path.includes(`${sep}node_modules${sep}`));
 
-/**
- * What declares a `.svelte` file's module to TypeScript: the file, its
- * declaration (`A.svelte.d.ts`, `A.d.svelte.ts`), or a module named after
- * it (`A.svelte.ts`), in `node_modules` too.
- */
+// compat: what declares a `.svelte` file's module to TypeScript: the
+// file, its declaration (`A.svelte.d.ts`, `A.d.svelte.ts`), or a module
+// named after it (`A.svelte.ts`), in `node_modules` too.
 const componentCandidates = (target: string) => [
   target,
   ...[".ts", ".tsx", ".d.ts", ".js", ".jsx"].map((ext) => `${target}${ext}`),
@@ -438,12 +413,9 @@ const componentCandidates = (target: string) => [
   ),
 ];
 
-/**
- * A module resolver for ordering, close enough to TypeScript's: relative
- * imports, through `rootDirs` (SvelteKit's `./$types`) when the file isn't
- * there, and `paths`. Packages aren't followed. `matchesPaths` tells
- * whether a specifier is one `paths` maps.
- */
+// For ordering only, so close enough to TypeScript's: relative imports,
+// through `rootDirs` (SvelteKit's `./$types`) when the file isn't there,
+// and `paths`. Packages aren't followed.
 function importResolver(
   rootDirs: string[],
   paths: Record<string, string[]>,
@@ -479,10 +451,8 @@ function importResolver(
     const star = key.indexOf("*");
     return { key, star, targets };
   });
-  /**
-   * The targets of each `paths` key a specifier matches, or `undefined`
-   * for none.
-   */
+  // `undefined`, not `[]`, when no key matches, so `matchesPaths` can tell
+  // a key with no targets from none.
   const pathTargets = (specifier: string): string[] | undefined => {
     let matched: string[] | undefined;
     for (const { key, star, targets } of patterns) {
@@ -527,11 +497,9 @@ function importResolver(
   });
 }
 
-/**
- * A resolver for an import of a package's own name, as TypeScript has it:
- * through the `exports` of the package.json above the importing file,
- * not the tsconfig's.
- */
+// compat: an import of a package's own name, as TypeScript resolves it:
+// through the `exports` of the package.json above the importing file,
+// not the tsconfig's.
 function selfResolver(
   readsExports: boolean,
   candidates?: (target: string) => string[],
@@ -549,10 +517,6 @@ function selfResolver(
   };
 }
 
-/**
- * What a `paths` or `exports` key's `*` stands for in a specifier
- * it matches.
- */
 function starOf(key: string, specifier: string): string | undefined {
   const star = key.indexOf("*");
   if (star === -1) return specifier === key ? "" : undefined;
@@ -568,16 +532,15 @@ function starOf(key: string, specifier: string): string | undefined {
 const matchesPaths = (paths: Record<string, string[]>, specifier: string) =>
   Object.keys(paths).some((key) => starOf(key, specifier) !== undefined);
 
-/** A file's import specifiers, from a scan of its text. */
 const specifiersOf = (code: string) =>
   [...code.matchAll(STATIC_IMPORT), ...code.matchAll(DYNAMIC_IMPORT)].map(
     (m) => m[1] ?? "",
   );
 
-/** The package name a bare specifier starts with: `pkg` or `@scope/pkg`. */
 const BARE_PACKAGE = /^(?:@[\w.-]+\/)?\w[\w.-]*(?=\/|$)/;
 
-/** The installed package an import from a folder finds, as Node walks up. */
+// compat: as Node walks up the `node_modules` folders from the
+// importing one.
 function installedPackageDir(from: string, name: string): string | undefined {
   for (let dir = from; ; dir = dirname(dir)) {
     const path = join(dir, "node_modules", name);
@@ -586,11 +549,8 @@ function installedPackageDir(from: string, name: string): string | undefined {
   }
 }
 
-/**
- * The file a package's `exports`, in `paths`' shape, give a specifier, as
- * TypeScript tries them: its own key, then the longest pattern's
- * first target.
- */
+// compat: as TypeScript tries a package's `exports`, in `paths`' shape:
+// the specifier's own key, then the longest pattern's first target.
 function exportOf(
   exports: Record<string, string[]>,
   specifier: string,
@@ -608,7 +568,7 @@ function exportOf(
 const NON_BINDABLE =
   "Cannot use 'bind:' with this property. It is declared as non-bindable inside the component.\n";
 
-/** The hints svelte-check adds to a component's errors. */
+// compat: the hints svelte-check adds to a component's errors.
 function withHint(d: Diagnostic, svelteMajor: number): Diagnostic {
   if (
     d.code === "TS2345" &&
@@ -626,7 +586,8 @@ function withHint(d: Diagnostic, svelteMajor: number): Diagnostic {
   return d;
 }
 
-/** svelte-check's message for a `bind:` of a prop that isn't `$bindable()`. */
+// compat: svelte-check's message for a `bind:` of a prop that
+// isn't `$bindable()`.
 function nonBindableMessage(message: string): string {
   if (
     message.startsWith("Type '") &&
@@ -647,7 +608,6 @@ const NOTHING_EMITTED = {
   bindingChecks: [],
 };
 
-/** SvelteKit's major version, from the project's `@sveltejs/kit`, or 0. */
 function kitMajor(root: string): number {
   try {
     const path = createRequire(join(root, "package.json")).resolve(
@@ -704,7 +664,6 @@ const sameErrorKey = (d: Diagnostic) =>
     d.message,
   ]);
 
-/** The deepest folder that holds every path. */
 function commonDir(paths: string[]): string {
   let common = paths[0] ?? sep;
   for (const path of paths)
@@ -735,8 +694,8 @@ export async function typecheck(
     options.outDir ??
       join("node_modules/.cache/svelte-typecheck", relative(cwd, workspace)),
   );
-  // From the first read of the last run's code to the last of the
-  // checker's output: another run in the folder waits.
+  // Held from the first read of the last run's code to the last of the
+  // checker's output, so another run in the folder waits.
   const release = await lockOutDir(outDir);
   try {
     return await typecheckIn(options, { cwd, workspace, outDir });
@@ -745,7 +704,7 @@ export async function typecheck(
   }
 }
 
-/** `typecheck`, in the output folder the run holds. */
+// Runs only with the output folder held.
 async function typecheckIn(
   options: TypecheckOptions,
   {
@@ -761,7 +720,7 @@ async function typecheckIn(
     components: options.components,
   });
   const genDir = join(outDir, "svelte");
-  /** Generated code for the components packages export, not reported. */
+  // Code for the components packages export, which is never reported.
   const packagesDir = join(outDir, "packages");
   const declarations = options.declarations ?? true;
   const svelteDir = svelteDirOf(cwd, options.svelte);
@@ -782,10 +741,11 @@ async function typecheckIn(
   const checker =
     options.checker ??
     CHECKERS.find((c) => checkerCommand(c, workspace) !== undefined);
-  // From the workspace up: a monorepo package's own install, then a
+  // From the workspace up, so a monorepo package's own install wins over a
   // hoisted one, wherever the run starts.
   const command = checker && checkerCommand(checker, workspace);
-  // Found while this thread generates code, for when the checker starts.
+  // Started now, so it's found while this thread generates code, for when
+  // the checker starts.
   const native = command ? nativeCommand(command) : undefined;
   // The compiler's diagnostics alone run no checker, so need none.
   if (sources.has("js") && !(checker && command))
@@ -806,15 +766,13 @@ async function typecheckIn(
   const configFile = options.config
     ? resolve(workspace, options.config)
     : undefined;
-  // A run with no compiler results kept compiles every component, on the
-  // worker from here: it reads them, and loads the compiler and the config
-  // (through Vite, up to half a second), while this thread reads them too
-  // and generates code.
-  /**
-   * When the compiler's pass started, on the worker; on this thread, once
-   * code is generated.
-   */
+  // For the run's timings: when the compiler's pass started, on the
+  // worker, or else on this thread once code is generated.
   let compileStartedAt: number | undefined;
+  // A run with no compiler results kept compiles every component on the
+  // worker from here, so it reads them and loads the compiler and the
+  // config (through Vite, up to half a second) while this thread reads
+  // them too and generates code.
   const compilingEarly =
     sources.has("svelte") &&
     sources.has("js") &&
@@ -830,7 +788,8 @@ async function typecheckIn(
           })),
         })
       : undefined;
-  // An incremental run keeps the last run's code and rewrites what changed.
+  // An incremental run keeps the last run's code, so it rewrites only
+  // what changed.
   const previous = incremental
     ? await readFile(join(outDir, MANIFEST), "utf-8")
         .then((text) => {
@@ -996,7 +955,8 @@ async function typecheckIn(
         .map((_, i) => i)
         .filter((i) => cache.entries[keys[i] ?? ""] === undefined)
     : [];
-  // A Vite plugin's preprocessors are the installed package's.
+  // Keyed on the installed packages, since a Vite plugin's preprocessors
+  // are theirs.
   const shapeKey = hash(JSON.stringify(packagesKey));
   const compileRequest: CompileRequest = {
     svelteDir,
@@ -1036,8 +996,8 @@ async function typecheckIn(
   // Unhandled until awaited, after the checker: a rejection is the run's.
   compilingOffThread?.catch(() => {});
   // The program's `.svelte.js` and `.svelte.ts` modules, which a build
-  // compiles too: their runes have warnings of their own. Those not cached
-  // compile on the worker, while the checker runs.
+  // compiles too, since their runes have warnings of their own. Those not
+  // cached compile on the worker, while the checker runs.
   const modules = sources.has("svelte")
     ? listedFiles.filter(
         (path) =>
@@ -1069,7 +1029,7 @@ async function typecheckIn(
         })
       : undefined;
   compilingModules?.catch(() => {});
-  // When it finished, for the run's timings, as this thread may be
+  // When it finished, for the run's timings, since this thread may be
   // busy then.
   const compiledOffThreadAt = compilingOffThread?.then(
     () => performance.now(),
@@ -1104,9 +1064,9 @@ async function typecheckIn(
   >();
   const writes: Promise<void>[] = [];
   const written = new Set<string>();
-  /** What this run generated, by path, so it isn't read back from disk. */
+  // What this run generated, by path, so it isn't read back from disk.
   const generated = new Map<string, string>();
-  /** Each folder's `mkdir`, made once for all the files written in it. */
+  // One `mkdir` per folder, so the files written in it don't each make it.
   const folders = new Map<string, Promise<unknown>>();
   const folder = (dir: string) => {
     let made = folders.get(dir);
@@ -1138,10 +1098,9 @@ async function typecheckIn(
   const parseErrors: Diagnostic[] = [];
   const under = (path: string, dir: string) => path.startsWith(`${dir}${sep}`);
   const tsconfig = join(outDir, "tsconfig.json");
-  /**
-   * Without `allowJs`, a JS component is an untyped JS module to its
-   * importers, as svelte-check has it: each import of one from TypeScript.
-   */
+  // compat: without `allowJs`, a JS component is an untyped JS module to
+  // its importers, as svelte-check has it: each import of one
+  // from TypeScript.
   const untypedImports = await (async () => {
     if (!(sources.has("js") && project.tsconfig && !project.allowJs)) return [];
     const untyped = new Set(
@@ -1155,7 +1114,7 @@ async function typecheckIn(
       [root, ...project.rootDirs],
       project.paths,
     );
-    // An import of the package's own name, which `paths` didn't find.
+    // Else an import of the package's own name, which `paths` doesn't find.
     const resolveSelf = selfResolver(project.readsExports);
     const tsComponents = new Map(
       files.flatMap((path, i) => {
@@ -1182,15 +1141,14 @@ async function typecheckIn(
         }),
     );
   })();
-  /**
-   * An import of a package whose `exports` name a component as its types,
-   * which svelte-check types by the component: each package and component.
-   */
+  // compat: an import of a package whose `exports` name a component as its
+  // types, which svelte-check types by the component: each package
+  // and component.
   const packageComponents = await (async () => {
     if (!(sources.has("js") && declarations && project.readsExports)) return [];
     const scripts = listedFiles.filter((path) => !path.endsWith(".svelte"));
     await fileFacts.read(scripts, "specifiers");
-    /** Each package's `package.json` and `exports`, by its name. */
+    // By name, so each package is found and read only once.
     const packages = new Map<string, [string, Record<string, string[]>]>();
     const found = new Map<
       string,
@@ -1220,15 +1178,13 @@ async function typecheckIn(
       }
     return [...found.values()].filter(({ path }) => existsSync(path));
   })();
-  /**
-   * Imports of `.svelte` files that aren't there. Svelte's own types
-   * declare every `*.svelte` module, so the checker finds them all.
-   * svelte-check hides that declaration, so TypeScript reports them, in
-   * Svelte 4 and 5: Svelte 3's types don't declare it.
-   */
+  // Imports of `.svelte` files that aren't there. Svelte's own types
+  // declare every `*.svelte` module, so the checker finds them all.
+  // svelte-check hides that declaration, so TypeScript reports them, in
+  // Svelte 4 and 5: Svelte 3's types don't declare it.
   const missingImports = await (async () => {
     if (!(sources.has("js") && svelteMajor >= 4)) return [];
-    // What TypeScript checks: TS, and JS with `checkJs`.
+    // Only what TypeScript checks: TS, and JS with `checkJs`.
     const components = new Map(
       files.flatMap((path, i) => {
         const text = texts[i] ?? "";
@@ -1248,7 +1204,7 @@ async function typecheckIn(
       project.paths,
       componentCandidates,
     );
-    // An import of the package's own name, which `paths` didn't find.
+    // Else an import of the package's own name, which `paths` doesn't find.
     const resolveSelf = selfResolver(project.readsExports, componentCandidates);
     const absent = [...components.keys(), ...checkedModules].flatMap((path) =>
       fileFacts
@@ -1283,7 +1239,8 @@ async function typecheckIn(
         })),
     );
     if (absent.length === 0) return [];
-    // A project that declares `*.svelte` itself: svelte-check keeps that.
+    // compat: a project that declares `*.svelte` itself keeps that
+    // declaration in svelte-check, so no import is missing.
     const declares = listedFiles.some(
       (path) =>
         TS_MODULE.test(path) &&
@@ -1352,7 +1309,7 @@ async function typecheckIn(
         },
       });
     };
-    /** An entry whose generated code is generated only when it's needed. */
+    // An entry whose generated code is generated only when it's needed.
     const lazyOutput = (i: number, lang: "ts" | "js", userSyntax: boolean) => {
       let result: ReturnType<typeof emit> | undefined;
       const get = () => {
@@ -1376,8 +1333,8 @@ async function typecheckIn(
     for (const [i, path] of files.entries()) {
       const genFrom = join(genDir, relative(root, dirname(path)));
       const name = path.slice(path.lastIndexOf(sep) + 1, -".svelte".length);
-      // A component's own `X.svelte.d.ts` is what an import of it finds, as
-      // TypeScript resolves it for svelte-check; the generated code types
+      // compat: a component's own `X.svelte.d.ts` is what an import of it finds,
+      // as TypeScript resolves it for svelte-check; the generated code types
       // the rest.
       const typed = declarations && !existsSync(`${path}.d.ts`);
       const key = hash(`${path}\0${typed}\0${texts[i] ?? ""}`);
@@ -1624,8 +1581,8 @@ async function typecheckIn(
       effects.files.push(genPath);
       write(genPath, result.out.code);
     }
-    // A package's component, which an import of the package finds through
-    // `paths`: generated apart, by its path in `node_modules`.
+    // A package's component is generated apart, by its path in
+    // `node_modules`, so an import of the package finds it through `paths`.
     const packageCode = new Map<string, string>();
     for (const { specifier, path } of packageComponents) {
       const text = readFileSync(path, "utf-8");
@@ -1687,9 +1644,9 @@ async function typecheckIn(
       for (const [target, names] of untypedNames)
         write(untypedDeclarationOf(target), untypedDeclaration(names));
 
-    // SvelteKit: its files get the types svelte-check gives them, in copies
-    // that replace them, and the `./$types` they import, mirrored next to the
-    // generated code, import those copies.
+    // compat: SvelteKit's files get the types svelte-check gives them, in
+    // copies that replace them, and the `./$types` they import, mirrored next
+    // to the generated code, import those copies.
     const mirror = (path: string) => join(genDir, relative(root, path));
     const kitProject =
       project.tsconfig !== undefined &&
@@ -1730,7 +1687,7 @@ async function typecheckIn(
       for (const file of glob(dir, ["**/*.{ts,js}"]))
         write(mirror(join(dir, file)), readFileSync(join(dir, file), "utf-8"));
     }
-    // An alias (`$lib/*`) finds a component's generated code before
+    // An alias (`$lib/*`) must find a component's generated code before
     // its source.
     const paths = Object.fromEntries(
       Object.entries(project.paths).map(([key, targets]) => [
@@ -1754,11 +1711,12 @@ async function typecheckIn(
     if (svelteMajor === 3) write(svelteHtml, shim("svelte3-elements.d.ts"));
 
     const rel = (path: string) => relativeTo(outDir, path);
-    /** The program's root files: generated code in place of what it replaces. */
     const generatedFor = new Map(
       [...outputs].map(([genPath, gen]) => [gen.svelte, genPath]),
     );
     const replacedSet = new Set(replaced);
+    // The program's root files, with generated code instead of what
+    // it replaces.
     const rootFiles = [
       ...new Set([
         ...listedFiles
@@ -1852,7 +1810,8 @@ async function typecheckIn(
   if (incremental) await mkdir(outDir, { recursive: true });
   const emitted = performance.now();
 
-  // The compiler pass runs while the checker's process works.
+  // The checker starts first, so the compiler pass runs while its
+  // process works.
   const launch =
     checker && native && sources.has("js") ? await native : undefined;
   // What a last run learned of the tsconfig's deprecated options, so this
@@ -1890,7 +1849,7 @@ async function typecheckIn(
   // In TypeScript's program order, as svelte-check lists them: a file's
   // imports before it; in a file, the compiler's before the checker's.
   // The generated code: as this run wrote it, or read back from disk
-  // rather than generated again.
+  // instead of generated again.
   const generatedOf = new Map(
     [...outputs].map(([genPath, gen]) => [gen.svelte, genPath]),
   );
@@ -1919,7 +1878,7 @@ async function typecheckIn(
   const perModule: CompilerDiagnostic[][] = [];
   if (sources.has("svelte")) {
     if (missing.length > 0) {
-      // Here, once the checker runs, when there's no worker for it.
+      // Here, once the checker runs, only when there's no worker for it.
       const fresh =
         (await compilingOffThread) ?? (await compileAll(compileRequest));
       for (const [n, i] of missing.entries())
@@ -1968,8 +1927,8 @@ async function typecheckIn(
   ordering.add(listedFiles);
   let { output: text, code, at: checked } = await checking;
 
-  // An error on the generated tsconfig is about an option the project set:
-  // ours extends its tsconfig.
+  // An error on the generated tsconfig is about an option the project set,
+  // since ours extends its tsconfig.
   const onOptions = (d: RawDiagnostic) =>
     d.file !== "" && resolve(cwd, d.file) === tsconfig;
   let raw = [...(known?.diagnostics ?? []), ...parseDiagnostics(text)];
@@ -2050,7 +2009,8 @@ async function typecheckIn(
     }
     return found;
   };
-  /** The end of the token an error starts at, as the editor underlines it. */
+  // compat: the end of the token an error starts at, as the editor
+  // underlines it.
   const endOf = (source: string, offset: number, file: string) => {
     const length = TOKEN.exec(source.slice(offset))?.[0].length ?? 0;
     const end = locator(file, () => source).position(offset + length);
@@ -2201,8 +2161,8 @@ async function typecheckIn(
         dropped.push({ ...d, file: abs, severity: "error", source: "ts" });
         continue;
       }
-      // What svelte-check filters out: a `$:` label TypeScript calls unused,
-      // a no-op comma in `$: a, b`, a transition's third argument, and a
+      // compat: what svelte-check filters out: a `$:` label TypeScript calls
+      // unused, a no-op comma in `$: a, b`, a transition's third argument, and a
       // repeated `on:`'s repeated key.
       const within = (ranges: [number, number][]) =>
         ranges.some(([from, to]) => from <= source && source < to);
@@ -2255,8 +2215,8 @@ async function typecheckIn(
     diagnostics.push(mapped);
   }
   diagnostics.push(...storeErrors);
-  // A message that names generated code names its source, as svelte-check's
-  // name the `.svelte` file: `<out>/svelte/src/A.d.svelte` is
+  // compat: a message that names generated code names its source, as
+  // svelte-check's name the `.svelte` file: `<out>/svelte/src/A.d.svelte` is
   // `src/A.svelte`. TypeScript names a file `/`-separated, and on Windows
   // svelte-check with a lowercase drive letter, as a file URI's path has it.
   const pagePaths = new Set(pageFiles.map((page) => page.path));
@@ -2286,7 +2246,7 @@ async function typecheckIn(
       d.message = d.message.replace(
         UNUSABLE_TYPES,
         (_, head: string, specifier: string) => {
-          // `@scope/name`'s `@types` package is `@types/scope__name`.
+          // compat: `@scope/name`'s `@types` package is `@types/scope__name`.
           const pkg = PACKAGE_NAME.exec(specifier)?.[0] ?? specifier;
           const name = pkg.includes("/")
             ? pkg.slice(1).replace("/", "__")
@@ -2329,7 +2289,8 @@ async function typecheckIn(
       })),
   ];
   if (importErrors.length > 0) {
-    /** `@ts-expect-error`s that these errors would have used, by file and line. */
+    // By file and line, so a TS2578 for an `@ts-expect-error` these errors
+    // would have used is dropped.
     const expected = new Set<string>();
     const untypedErrors: Diagnostic[] = [];
     for (const i of importErrors) {
@@ -2561,13 +2522,14 @@ interface SvelteImport {
   form?: "side-effect" | "dynamic";
 }
 
-/** A declaration of every `.svelte` module, as Svelte's types have one. */
+// compat: a declaration of every `.svelte` module, as Svelte's types
+// have one.
 const SVELTE_MODULE_DECLARATION = /declare\s+module\s+(["'])\*\.svelte\1/;
-/** A file's leading comments, where TypeScript reads `@ts-nocheck`. */
+// compat: TypeScript reads `@ts-nocheck` only in a file's leading
+// comments.
 const LEADING_COMMENTS = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
 const NO_CHECK = /^\s*(?:\/\/|\/\*|\*)\s*@ts-nocheck\b/m;
 
-/** Whether a module, or a component's script, starts with `@ts-nocheck`. */
 function hasNoCheck(content: string, component: boolean): boolean {
   const lexed = component ? lexComponent(content) : undefined;
   const scripts = lexed
@@ -2580,7 +2542,6 @@ function hasNoCheck(content: string, component: boolean): boolean {
   );
 }
 
-/** The folder of the package a bare specifier names, from `from` up. */
 function packageDirOf(from: string, specifier: string): string | undefined {
   const parts = specifier.split("/");
   const name = (
@@ -2593,10 +2554,8 @@ function packageDirOf(from: string, specifier: string): string | undefined {
   }
 }
 
-/** `import` alone before a specifier: an import for its side effects. */
 const SIDE_EFFECT_IMPORT = /^import\s*$/;
 
-/** A source's `.svelte` imports: a module's, or a component's scripts'. */
 function svelteImportsOf(content: string, component: boolean): SvelteImport[] {
   if (!content.includes(".svelte")) return [];
   const lexed = component ? lexComponent(content) : undefined;
@@ -2636,7 +2595,7 @@ function svelteImportsOf(content: string, component: boolean): SvelteImport[] {
             ...at(start + source.start),
             length: source.end - source.start,
             names: statement.specifiers.flatMap((spec) => {
-              // An import's name in the module, or a re-export's.
+              // An import's name in the module, else a re-export's.
               const name = "imported" in spec ? spec.imported : spec.local;
               return name === "*" ? [] : [name];
             }),
@@ -2665,11 +2624,9 @@ function svelteImportsOf(content: string, component: boolean): SvelteImport[] {
   });
 }
 
-/**
- * An untyped module, as TypeScript has one: its default export is `any`,
- * and so is each name it's imported by, each as a value and as a type that
- * takes type arguments, unused but for the type to read them.
- */
+// compat: an untyped module, as TypeScript has one: its default export is
+// `any`, and so is each name it's imported by, each as a value and as a
+// type that takes type arguments, unused but for the type to read them.
 function untypedDeclaration(names: Set<string>): string {
   const declare = (name: string) =>
     `declare const ${name}: any;\ntype ${name}<${UNTYPED_PARAMS}> = any & [${UNTYPED_ARGS}];\n`;
@@ -2684,12 +2641,10 @@ const UNTYPED_PARAMS = UNTYPED_ARGS.split(", ")
   .map((p) => `${p} = any`)
   .join(", ");
 
-/**
- * Facts about files, read once per change of a file's text. A file is
- * known as git's index knows it: by its size and modification time, and
- * when those differ, by its text's hash, which keeps its facts when it
- * matches the last run's and refreshes the stat it's known by.
- */
+// Facts about files, read only once per change of a file's text. A file
+// is known as git's index knows it: by its size and modification time,
+// and when those differ, by its text's hash, which keeps its facts when it
+// matches the last run's and refreshes the stat it's known by.
 async function factsCache(path: string, enabled: boolean) {
   const entries: Record<string, Facts> = enabled
     ? await readFile(path, "utf-8")
@@ -2706,7 +2661,7 @@ async function factsCache(path: string, enabled: boolean) {
   // Whether a stat was refreshed or a file hashed, so a run that keeps
   // the last result saves them.
   let refreshed = false;
-  /** Each file's stat, once a run. */
+  // Each file's stat, read only once a run.
   const stats = new Map<string, string>();
   const statOf = (file: string) => {
     let stat = stats.get(file);
@@ -2717,7 +2672,7 @@ async function factsCache(path: string, enabled: boolean) {
     }
     return stat;
   };
-  /** Texts `read` read, until `of` has what it needs from them. */
+  // Texts `read` read, kept only until `of` has what it needs from them.
   const texts = new Map<string, string>();
   // A file's facts as they stand: the last run's if its stat or its text
   // is the same, else none yet. `undefined` for a file that's missing.
@@ -2812,11 +2767,9 @@ async function factsCache(path: string, enabled: boolean) {
   };
 }
 
-/**
- * The declarations TypeScript reads in place of a JS file or a component
- * an import names (`X.svelte.d.ts`, which a build can write beside it), so
- * a change to them, or their creation, is a change to the run.
- */
+// The declarations TypeScript reads in place of a JS file or a component
+// an import names (`X.svelte.d.ts`, which a build can write beside it), so
+// a change to them, or their creation, is a change to the run.
 function declarationsBeside(path: string): string[] {
   if (path.endsWith(".svelte")) return [`${path}.d.ts`];
   return JS_EXTENSION.test(path) ? [path.replace(JS_EXTENSION, ".d.$1ts")] : [];
@@ -2826,13 +2779,11 @@ function declarationsBeside(path: string): string[] {
 // every deletion starts right away.
 const OLD_OUT_DIRS = 8;
 
-/**
- * Empties `outDir` for a run that keeps nothing from the last: moved
- * aside, to a dot folder no glob enters, and deleted while the run goes
- * on, where deleting it first took a tenth of a second on a large
- * project. One an earlier run left, as a stopped one can, goes too.
- * `deleted` is that deletion, which the run waits for before it returns.
- */
+// For a run that keeps nothing from the last: moved aside, to a dot
+// folder no glob enters, and deleted while the run goes on, since
+// deleting it first took a tenth of a second on a large project. One an
+// earlier run left, as a stopped one can, goes too. The run waits for
+// `deleted` before it returns.
 async function clearOutDir(
   outDir: string,
 ): Promise<{ deleted: Promise<unknown> }> {
@@ -2868,10 +2819,8 @@ const PACKAGE_FILES = [
   "yarn.lock",
 ];
 
-/**
- * The manifests and lockfiles from `dir` up, which a change of
- * dependencies touches.
- */
+// The manifests and lockfiles from `dir` up, since a change of
+// dependencies touches one of them.
 function packageFilesOf(dir: string): string[] {
   const found: string[] = [];
   for (let at = dir; ; at = dirname(at)) {

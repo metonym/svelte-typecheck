@@ -11,12 +11,11 @@ import { Output } from "./output.ts";
 
 type Fn = FunctionDeclaration | FunctionExpression | ArrowFunctionExpression;
 
-/**
- * SvelteKit's files, typed as svelte-check types them (svelte2tsx's
- * `upsertKitFile`): a route's `load`, `actions`, page options and request
- * handlers, the hooks and the param matchers get the types in `./$types`
- * and `@sveltejs/kit` where they have none of their own.
- */
+// compat: SvelteKit's files, typed as svelte-check types them
+// (svelte2tsx's `upsertKitFile`): a route's `load`, `actions`, page
+// options and request handlers, the hooks and the param matchers get the
+// types in `./$types` and `@sveltejs/kit` where they have none of
+// their own.
 const ROUTE_FILES = new Set([
   "+page",
   "+layout",
@@ -47,7 +46,7 @@ const PAGE_OPTIONS: [string, string][] = [
   ["csr", "boolean"],
 ];
 
-/** `+page`, `+layout.server`, `+page@group`…: a route's own files. */
+// `+page@group` is a route's own file too, so the name ends at the `@`.
 export function isKitRouteFile(basename: string): boolean {
   const name = basename.includes("@")
     ? basename.split("@")[0]
@@ -75,7 +74,7 @@ function isParamsFile(path: string, basename: string) {
   );
 }
 
-/** Whether svelte-check types a script as one of SvelteKit's files. */
+// compat: the scripts svelte-check types as SvelteKit's files.
 export function isKitFile(path: string): boolean {
   const posix = path.replaceAll("\\", "/");
   const basename = posix.slice(posix.lastIndexOf("/") + 1);
@@ -98,11 +97,9 @@ type Export = {
   { type: "function"; node: Fn } | { type: "var"; node: VariableDeclarator }
 );
 
-/**
- * A SvelteKit file with the types svelte-check adds, mapped back to the
- * source. `hooksModule` is where the hooks' types are:
- * `@sveltejs/kit/hooks` from SvelteKit 3, `@sveltejs/kit` before.
- */
+// compat: `hooksModule` is where the hooks' types are:
+// `@sveltejs/kit/hooks` from SvelteKit 3, `@sveltejs/kit` before. The
+// types svelte-check adds are mapped back to the source.
 export function kitFile(
   path: string,
   source: string,
@@ -121,10 +118,8 @@ export function kitFile(
     fn.type === "ArrowFunctionExpression"
       ? source.lastIndexOf("=>", fn.body.start)
       : fn.body.start;
-  /**
-   * Where TypeScript reads a function's JSDoc: before `export function`, or
-   * the arrow.
-   */
+  // compat: TypeScript reads a function's JSDoc before `export function`,
+  // or before the arrow.
   const jsdocAt = (e: Export) =>
     e.node.type === "FunctionDeclaration" ? e.statement.start : e.node.start;
   const jsdocParam = (e: Export & { type: "function" }, type: string) => {
@@ -235,10 +230,8 @@ export function kitFile(
   return out.copy(at, source.length);
 }
 
-/**
- * A module's `export function`s and single `export const`s, as svelte2tsx
- * reads them.
- */
+// compat: only `export function`s and single `export const`s, as
+// svelte2tsx reads them.
 function exportsOf(source: string, isTs: boolean): Map<string, Export> {
   const exports = new Map<string, Export>();
   let previous = 0;
@@ -247,7 +240,8 @@ function exportsOf(source: string, isTs: boolean): Map<string, Export> {
     previous = statement.end;
     if (statement.type !== "ExportNamedDeclaration") continue;
     const d = statement.declaration;
-    /** JSDoc between the last statement and `to`, which TypeScript reads. */
+    // compat: TypeScript reads JSDoc anywhere between the last statement
+    // and `to`.
     const jsdoc = (to: number, tags: RegExp) =>
       !isTs &&
       [...source.slice(before, to).matchAll(JSDOC_BLOCK)].some((m) =>
@@ -294,14 +288,13 @@ function exportsOf(source: string, isTs: boolean): Map<string, Export> {
   return exports;
 }
 
-/** A parameter's type annotation, past a default value. */
+// Past a default value, since `x: T = d` is an `AssignmentPattern`.
 function paramType(p: Fn["params"][number] | undefined): unknown {
   if (!p) return undefined;
   const typed = p.type === "AssignmentPattern" ? p.left : p;
   return "typeAnnotation" in typed ? typed.typeAnnotation : undefined;
 }
 
-/** `data`'s, `form`'s or `snapshot`'s type in a route's component. */
 export function kitPropType(
   basename: string,
   name: string,
@@ -315,10 +308,8 @@ export function kitPropType(
   return;
 }
 
-/**
- * A prop svelte2tsx types in a route's or `+error.svelte`'s
- * untyped `$props()`.
- */
+// compat: the props svelte2tsx types in a route's or `+error.svelte`'s
+// untyped `$props()`.
 export function kitRuneProp(
   basename: string,
   name: string,

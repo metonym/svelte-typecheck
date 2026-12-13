@@ -61,7 +61,7 @@ interface Compiler {
   }>;
 }
 
-/** The Svelte package a project checks against: `svelte`, from `cwd`. */
+// The project's own Svelte, from `cwd`, unless `svelte` names one.
 export function svelteDirOf(cwd: string, svelte?: string): string {
   return svelte
     ? resolve(cwd, svelte)
@@ -72,10 +72,8 @@ export function svelteDirOf(cwd: string, svelte?: string): string {
 
 const compilers = new Map<string, Compiler>();
 
-/**
- * That Svelte's compiler, through `require`, which every version from 3
- * up exports, so a project's own version reports its own warnings.
- */
+// compat: through `require`, which every Svelte from 3 up exports, so a
+// project's own version reports its own warnings.
 function compilerOf(svelteDir: string): Compiler {
   let compiler = compilers.get(svelteDir);
   if (!compiler) {
@@ -118,17 +116,13 @@ function diagnosticsOf(
   }
 }
 
-/** Whether a file is a Svelte module, which can use runes. */
 export const isSvelteModule = (path: string): boolean =>
   /\.svelte\.[jt]s$/.test(path);
 
-/**
- * What `compileModule` reports for a `.svelte.js` or `.svelte.ts` module
- * (`state_referenced_locally`, a misplaced rune), as a build would. A
- * `.svelte.ts` module's types are blanked first, as Svelte parses only
- * JavaScript. Nothing before Svelte 5, which has no modules, or for
- * TypeScript that isn't only types, as an `enum` is.
- */
+// As a build would report them. A `.svelte.ts` module's types are
+// blanked first, as Svelte parses only JavaScript. Nothing before Svelte
+// 5, which has no modules, or for TypeScript that isn't only types, as an
+// `enum` is.
 function moduleDiagnostics(
   source: string,
   filename: string,
@@ -191,7 +185,8 @@ export async function preprocessMarkup(
   };
 }
 
-/** Svelte's 1-based line and 0-based column, as 1-based both. */
+// compat: Svelte's line is 1-based and its column 0-based, so the
+// column gets 1.
 function positionsOf(w: Warning) {
   const line = w.start?.line ?? 1;
   const column = (w.start?.column ?? 0) + 1;
@@ -219,10 +214,8 @@ export function compilerDiagnostics(
   return diagnosticsOf(compiler, source, filename);
 }
 
-/**
- * `compilerDiagnostics` after svelte.config's preprocessors, with each
- * position mapped back to the source, as svelte-check does.
- */
+// compat: after svelte.config's preprocessors, with each position mapped
+// back to the source, as svelte-check does.
 async function preprocessedDiagnostics(
   source: string,
   filename: string,
@@ -270,11 +263,8 @@ async function preprocessedDiagnostics(
   return asSvelteCheck(diagnostics, source, preprocessed);
 }
 
-/**
- * The component with each `lang="ts"` script's types blanked, so every
- * position stays the source's; undefined for TypeScript with a runtime
- * meaning, such as an `enum`.
- */
+// Blanked, not stripped, so every position stays the source's; undefined
+// for TypeScript with a runtime meaning, such as an `enum`.
 function blankScripts(source: string): string | undefined {
   const lexed = lexComponent(source);
   let out = source;
@@ -290,16 +280,14 @@ function blankScripts(source: string): string | undefined {
   return out;
 }
 
-/** svelte2tsx's script and style tags, which a comment hides. */
+// compat: svelte2tsx's script and style tags; one inside a comment stays
+// as it is, as there.
 const VERBATIM =
   /(<!--[^]*?-->)|(<(script|style)((?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^>\s]+)|\s+[^=>'"/\s]+)*\s*)>)([\S\s]*?)<\/\3>/g;
 
-/**
- * Throws the error Svelte 4's parser finds in a component's markup,
- * as svelte2tsx parses it for svelte-check: each script and style
- * blanked, so TypeScript in the markup (`{x as number}`) or
- * Svelte 5 syntax (`{#snippet}`) is an error, as in that Svelte's build.
- */
+// compat: throws as svelte2tsx's parse for svelte-check does: each script
+// and style blanked, so TypeScript in the markup (`{x as number}`) or
+// Svelte 5 syntax (`{#snippet}`) is an error, as in Svelte 4's build.
 export function parseAsLegacy(source: string, svelteDir: string): void {
   const blanked = source.replace(
     VERBATIM,
@@ -335,7 +323,7 @@ export interface ConfigShape {
 }
 type Hook = "markup" | "script" | "style";
 const HOOKS: Hook[] = ["markup", "script", "style"];
-/** Preprocessors that never change code: SvelteKit's only warns. */
+// Preprocessors that never change code: SvelteKit's only warns.
 const UNCHANGING = new Set(["sveltekit:warnings"]);
 
 // Components preprocessed at once, since a preprocessor may start a
@@ -343,13 +331,15 @@ const UNCHANGING = new Set(["sveltekit:warnings"]);
 // until it ends.
 export const PREPROCESSING = 8;
 
-/** The tags Svelte's `preprocess` hands each hook, anywhere in the markup. */
+// Anywhere in the markup, since Svelte's `preprocess` hands a hook each
+// such tag, nested ones included.
 const TAG: Record<Exclude<Hook, "markup">, RegExp> = {
   script: /<script[\s/>]/i,
   style: /<style[\s/>]/i,
 };
 
-/** Only JSON: a function (`warningFilter`, `cssHash`) can't be kept. */
+// Only JSON, since the shape is kept for a later run: a function
+// (`warningFilter`, `cssHash`) can't be.
 function isJson(value: unknown): boolean {
   if (value === null || ["string", "number", "boolean"].includes(typeof value))
     return true;
@@ -361,7 +351,6 @@ function isJson(value: unknown): boolean {
   );
 }
 
-/** Each preprocessor's name and the hooks it has. */
 function readersOf(preprocess: Preprocessor[] = []): ConfigShape["preprocess"] {
   return preprocess.map((p) => ({
     name: typeof p.name === "string" ? p.name : "",
@@ -379,7 +368,8 @@ function shapeOf(config: SvelteConfig): ConfigShape | undefined {
   };
 }
 
-/** Whether no preprocessor that can change code reads any of `source`. */
+// A markup hook gets all of the source, so only a script or style hook
+// can pass over a component, one without its tag.
 function untouched(
   source: string,
   readers: ConfigShape["preprocess"],
@@ -407,11 +397,9 @@ export interface CompileResult {
   shape?: ConfigShape | undefined;
 }
 
-/**
- * `preprocessedDiagnostics` for each component, with the config loaded
- * once; not at all when, by its shape, no preprocessor that can change
- * code reads any of them, as a Vite config can take half a second.
- */
+// The config loads once, and not at all when, by its shape, no
+// preprocessor that can change code reads any component, since a Vite
+// config can take half a second.
 export async function compileAll(
   request: CompileRequest,
 ): Promise<CompileResult> {
@@ -471,14 +459,13 @@ interface Pending {
   here: () => Promise<unknown>;
 }
 
-/**
- * One worker for the process, kept for the next run (`--watch`'s) with its
- * compiler and config loaded; unreferenced while idle, so it never keeps
- * the process alive.
- */
+// One worker for the process, kept for the next run (`--watch`'s) with
+// its compiler and config loaded; unreferenced while idle, so it never
+// keeps the process alive.
 let worker: Worker | undefined;
 const pending = new Map<number, Pending>();
-/** Jobs that keep the worker referenced: those a run waits for. */
+// Only jobs a run waits for keep the worker referenced, so an idle one
+// never holds the process open.
 const waitedFor = new Set<number>();
 let nextId = 0;
 
@@ -516,7 +503,8 @@ function startWorker(): Worker {
   return started;
 }
 
-/** Posts a job to the worker, which it keeps alive for once `wait` runs. */
+// The worker stays referenced for a job only once `wait` runs, so a job
+// no run waits for never holds the process open.
 function post<T>(message: object, here: () => Promise<T>) {
   const running = (worker ??= startWorker());
   const id = nextId++;
@@ -539,12 +527,10 @@ function post<T>(message: object, here: () => Promise<T>) {
   };
 }
 
-/**
- * `compileAll` on a worker thread, so the compiler's pass runs while this
- * one generates code and the checker checks it; `undefined` when loading
- * the config needs `process.chdir`, which a worker can't do, or there's
- * no worker.
- */
+// On a worker thread, so the compiler's pass runs while this one
+// generates code and the checker checks it; `undefined` when loading the
+// config needs `process.chdir`, which a worker can't do, or there's
+// no worker.
 export function compileOffThread(
   request: CompileRequest,
 ): Promise<CompileResult> | undefined {
@@ -571,10 +557,8 @@ export function compileModules({
   );
 }
 
-/**
- * `compileModules` on the worker, while the checker runs, so this thread
- * doesn't load the compiler; here when there's no worker.
- */
+// On the worker, while the checker runs, so this thread doesn't load the
+// compiler; here when there's no worker.
 export function compileModulesOffThread(
   request: CompileModulesRequest,
 ): Promise<CompilerDiagnostic[][]> {
@@ -599,11 +583,9 @@ interface CompileFilesResult extends CompileResult {
   keys: string[];
 }
 
-/** What a compile's result is kept by: the component's name and text. */
 export const compileKey = (filename: string, source: string): string =>
   createHash("sha1").update(`${filename}\0${source}`).digest("hex");
 
-/** `compileAll` on files this reads. */
 export async function compileFiles(
   request: CompileFilesRequest,
 ): Promise<CompileFilesResult> {
@@ -621,13 +603,11 @@ export async function compileFiles(
   };
 }
 
-/**
- * `compileFiles` on the worker, for a run that compiles every component:
- * it starts as soon as the components are found, while this thread reads
- * them, generates code and starts the checker. The worker is referenced
- * for it only once the run waits for it, so a run that ends first doesn't
- * wait. `undefined` as for `compileOffThread`.
- */
+// On the worker, for a run that compiles every component: it starts as
+// soon as the components are found, while this thread reads them,
+// generates code and starts the checker. The worker is referenced for it
+// only once the run waits for it, so a run that ends first doesn't wait.
+// `undefined` as for `compileOffThread`.
 export function compileFilesOffThread(request: CompileFilesRequest):
   | {
       wait: () => Promise<CompileFilesResult>;
@@ -644,11 +624,9 @@ export function compileFilesOffThread(request: CompileFilesRequest):
   }
 }
 
-/**
- * `early`, a compile of every component as the worker read them, with each
- * one edited since compiled again as the run read it: those whose key, as
- * the run read them (`keys`), isn't the worker's. Both are by component.
- */
+// `early` compiled each component as the worker read it, so one edited
+// since, whose key in `keys` isn't the worker's, compiles again as the run
+// read it. Both lists are by component.
 export async function withEdits(
   early: CompileFilesResult,
   keys: string[],
@@ -666,13 +644,11 @@ const TEXT_TYPE = /^text\//;
 const EXPORTED_TYPE = (name: string) =>
   new RegExp(`\\bexport\\s+?(enum|namespace)\\s+?${name}\\b`);
 
-/**
- * What svelte-check does with the compiler's diagnostics. Without
- * preprocessors, a `lang` it can't compile (`lang="scss"`, a non-TS
- * script) makes a parse error and that section's warnings false
- * positives; a parse error in a script or style gets a hint
- * about preprocessors.
- */
+// compat: what svelte-check does with the compiler's diagnostics. Without
+// preprocessors, a `lang` it can't compile (`lang="scss"`, a non-TS
+// script) makes a parse error and that section's warnings false
+// positives; a parse error in a script or style gets a hint
+// about preprocessors.
 function asSvelteCheck(
   diagnostics: CompilerDiagnostic[],
   source: string,

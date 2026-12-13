@@ -1,11 +1,13 @@
+// From bivium (MIT): https://github.com/metonym/bivium/blob/master/src/glob.ts
+
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-// From bivium (MIT): https://github.com/metonym/bivium/blob/master/src/glob.ts
 const GLOB_LITERAL = /[.+^$()|[\]\\]/g;
 const LEADING_DOT_SLASH = /^\.\//;
 
-/** Compiles a relative glob (`**`, `*`, `?`, `{a,b}`) to a RegExp. */
+// Only `**`, `*`, `?` and `{a,b}` are wildcards: any other character,
+// `[` included, matches itself.
 function globToRegExp(pattern: string): RegExp {
   let source = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -24,7 +26,6 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-/** One test for a list of globs; an empty list matches nothing. */
 export function matcher(globs: readonly string[]): (path: string) => boolean {
   if (globs.length === 0) return () => false;
   const res = globs.map((pattern) =>
@@ -33,11 +34,9 @@ export function matcher(globs: readonly string[]): (path: string) => boolean {
   return (path) => res.some((re) => re.test(path));
 }
 
-/**
- * The files under `root` that match `globs`, as `/`-separated relative
- * paths. `node_modules` is never entered, and a dot folder only when a
- * glob names it (`.cache/**`).
- */
+// Relative, `/`-separated paths, since the globs match those.
+// `node_modules` is never entered, and a dot folder only when a glob
+// names one (`.cache/**`).
 export function glob(root: string, globs: readonly string[]): string[] {
   const matches = matcher(globs);
   const dotFolders = globs.some((g) => g.startsWith(".") || g.includes("/."));

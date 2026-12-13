@@ -61,7 +61,7 @@ export class Output {
   }
 }
 
-/** Line and column (both 1-based) of each offset in `text`. */
+// 1-based both ways, since a diagnostic's line and column count from 1.
 export function createLocator(text: string) {
   const starts = [0];
   for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1))

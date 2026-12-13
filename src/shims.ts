@@ -1,6 +1,7 @@
 import { shimText } from "./shim-text.ts" with { type: "macro" };
 
-/** A file in `shims/`: the generated code's ambient types. */
+// A branch per file, since a macro runs at bundle time and takes only a
+// literal argument.
 export function shim(file: "shims.d.ts" | "svelte3-elements.d.ts"): string {
   return file === "shims.d.ts"
     ? shimText("shims.d.ts")

@@ -3,12 +3,13 @@
 // kernel: on macOS, 16,000 writes at once take twice as long and ten
 // times the system time as 4 at a time.
 
-/** Operations at once, on this thread. */
+// Per thread only: each worker keeps its own count.
 const LIMIT = 4;
 let active = 0;
 const waiting: (() => void)[] = [];
 
-/** `op`, once fewer than `LIMIT` others run. `op` mustn't call this itself. */
+// `op` must not call this itself: with every slot taken, it would wait
+// for its own.
 export async function limited<T>(op: () => Promise<T>): Promise<T> {
   // A finished operation hands its slot to the next one waiting.
   if (active >= LIMIT) await new Promise<void>((go) => waiting.push(go));

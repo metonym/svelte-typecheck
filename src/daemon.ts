@@ -25,12 +25,10 @@ import { configFingerprint } from "./config.ts";
 import { DAEMON_ENV, SERVE } from "./main.ts";
 import { codeOf, ownWrite } from "./unknown.ts";
 
-/** Seconds a daemon waits for its next run before it exits. */
 const IDLE = "SVELTE_TYPECHECK_DAEMON_IDLE";
-/** The folder of the daemons' sockets and logs, for tests. */
+// Only tests set it: the folder of the daemons' sockets and logs.
 const DIR = "SVELTE_TYPECHECK_DAEMON_DIR";
 const DEFAULT_IDLE_SECONDS = 600;
-/** How long a client waits for a daemon it started to listen. */
 const START_MS = 10_000;
 const LOCKFILES = [
   "bun.lock",
@@ -67,7 +65,8 @@ type Reply =
   | { status: Status }
   | { stopped: true };
 
-/** The CLI that runs, and when it was built: a daemon serves only its own. */
+// A daemon serves only its own build, so the key is the CLI that runs and
+// when it was built.
 function buildKey(): string {
   const cli = process.argv[1] ?? "";
   let mtime = 0;
@@ -79,7 +78,8 @@ function buildKey(): string {
   return `${cli}\0${mtime}\0${process.execPath}`;
 }
 
-/** The daemon for the working directory and this build: its socket and log. */
+// One daemon per working directory and build, so each has its own socket
+// and log.
 function daemonPaths(cwd = process.cwd()): {
   socket: string;
   log: string;
@@ -106,7 +106,7 @@ function daemonPaths(cwd = process.cwd()): {
   };
 }
 
-/** Sends `message`, then hands each reply to `onReply` until it's the last. */
+// The request ends only when `onReply` returns true for a reply.
 function request(
   socket: string,
   message: Request,
@@ -143,7 +143,7 @@ function request(
   });
 }
 
-/** The daemon on `socket`, or `undefined` when none answers. */
+// `undefined`, never a throw, when no daemon answers.
 async function statusOf(socket: string): Promise<Status | undefined> {
   let found: Status | undefined;
   try {
@@ -159,7 +159,6 @@ async function statusOf(socket: string): Promise<Status | undefined> {
 
 const pause = () => new Promise((wait) => setTimeout(wait, 20));
 
-/** Starts a daemon on `socket` and waits until it answers. */
 async function start(socket: string): Promise<Status> {
   // Without what turns the daemon on: a daemon never hands its runs on.
   const env = { ...process.env };
@@ -175,7 +174,8 @@ async function start(socket: string): Promise<Status> {
   return running;
 }
 
-/** Waits for a daemon that said it exits to stop answering. */
+// A daemon replies to `stop` before it exits, so this waits until it
+// stops answering.
 async function stopped(socket: string): Promise<void> {
   await poll(async () => !(await statusOf(socket)));
 }
@@ -192,11 +192,9 @@ async function poll<T>(check: () => Promise<T>): Promise<T> {
   }
 }
 
-/**
- * The run on the daemon, started if none listens, and its exit code. Its
- * output is printed once it ends, so a daemon that fails partway prints
- * nothing, and `runHere` runs the check instead.
- */
+// Starts a daemon if none listens. The run's output is printed only once
+// it ends, so a daemon that fails partway prints nothing, and `runHere`
+// runs the check instead.
 export async function runThroughDaemon(
   argv: string[],
   runHere: () => Promise<number>,
@@ -243,7 +241,6 @@ export async function runThroughDaemon(
   }
 }
 
-/** `svelte-typecheck start`, `stop` and `status`, and their exit code. */
 export async function daemonCommand(
   command: "start" | "stop" | "status",
 ): Promise<number> {
@@ -276,7 +273,8 @@ export async function daemonCommand(
   return 0;
 }
 
-/** An option's value as the run reads it: `--name value` or `--name=value`. */
+// Both forms the run reads, `--name value` and `--name=value`, since the
+// daemon must see what the run loads.
 function optionOf(argv: string[], name: string): string | undefined {
   const at = argv.findIndex((a) => a === name || a.startsWith(`${name}=`));
   if (at === -1) return;
@@ -284,12 +282,11 @@ function optionOf(argv: string[], name: string): string | undefined {
   return arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : argv[at + 1];
 }
 
-/**
- * What the daemon keeps loaded depends on, for a run's arguments: its
- * Svelte config (imported once, or read through Vite), the lockfile
- * (Vite's plugins, the preprocessors) and the installed Svelte (its
- * compiler). Stats and the config's text, cheap to read before each run.
- */
+// What the daemon keeps loaded depends on, for a run's arguments: its
+// Svelte config (imported once, or read through Vite), the lockfile
+// (Vite's plugins, the preprocessors) and the installed Svelte (its
+// compiler). Only stats and the config's text, so it's cheap to read
+// before each run.
 function loadedState(argv: string[]): string {
   const cwd = process.cwd();
   const workspace = resolve(cwd, optionOf(argv, "--workspace") ?? ".");
@@ -331,11 +328,9 @@ function loadedState(argv: string[]): string {
   return createHash("sha1").update(parts.join("\0")).digest("hex");
 }
 
-/**
- * Serves runs on `socket` one at a time with `main`, until it's idle for
- * `SVELTE_TYPECHECK_DAEMON_IDLE` seconds, stopped, or asked for a run
- * whose loaded state changed since it loaded it.
- */
+// One run at a time, until it's idle for `SVELTE_TYPECHECK_DAEMON_IDLE`
+// seconds, stopped, or asked for a run whose loaded state changed since
+// it loaded it.
 export async function serveDaemon(
   socket: string,
   main: (argv: string[]) => Promise<number>,
@@ -349,7 +344,8 @@ export async function serveDaemon(
   let runs = 0;
   let lastRun = started;
   const idleMs = 1000 * (Number(process.env[IDLE]) || DEFAULT_IDLE_SECONDS);
-  /** Each argument set's loaded state when it first ran. */
+  // The loaded state when each argument set first ran, kept per set since
+  // `--workspace`, `--config` and `--svelte` change what a run loads.
   const states = new Map<string, string>();
   let queue = Promise.resolve();
   let idle: ReturnType<typeof setTimeout> | undefined;
@@ -449,11 +445,9 @@ export async function serveDaemon(
   resetIdle();
 }
 
-/**
- * `main` with the run's environment and terminal, and what it prints sent
- * to the client: `process.stdout` and `process.stderr`, and `console`,
- * which on Bun doesn't go through them.
- */
+// Runs `main` with the run's environment and terminal, and sends what it
+// prints to the client: `process.stdout` and `process.stderr`, and
+// `console`, since on Bun it doesn't go through them.
 async function asClient(
   message: RunRequest,
   reply: (r: Reply) => void,

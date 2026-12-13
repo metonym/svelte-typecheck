@@ -31,10 +31,8 @@ interface RawConfig {
 const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map(
   (ext) => `vite.config.${ext}`,
 );
-/**
- * `svelte.config.ts` only where the runtime runs TypeScript: Bun, or Node
- * 22.6+ stripping types.
- */
+// `svelte.config.ts` only where the runtime runs TypeScript: Bun, or Node
+// 22.6+ stripping types.
 const SVELTE_CONFIGS = [
   "js",
   "cjs",
@@ -60,16 +58,14 @@ const BUNFIG = "bunfig.toml";
 // never looks for a bunfig.toml.
 const IN_BUN = typeof Bun !== "undefined";
 
-/**
- * The project's Svelte config, found as svelte-check finds it (through
- * `@sveltejs/load-config`): from `dir` up, a folder's vite.config first,
- * resolved by the project's own Vite for SvelteKit's or
- * vite-plugin-svelte's options, then its svelte.config; under Bun, in a
- * folder with neither, a Svelte plugin its bunfig.toml lists in
- * `[serve.static] plugins`. A config file whose default export is a
- * Svelte plugin is read through its `api.options`. Nothing found, or a
- * config that fails to load, is no config.
- */
+// compat: found as svelte-check finds it (through
+// `@sveltejs/load-config`): from `dir` up, a folder's vite.config first,
+// resolved by the project's own Vite for SvelteKit's or
+// vite-plugin-svelte's options, then its svelte.config; under Bun, in a
+// folder with neither, a Svelte plugin its bunfig.toml lists in
+// `[serve.static] plugins`. A config file whose default export is a
+// Svelte plugin is read through its `api.options`. Nothing found, or a
+// config that fails to load, is no config.
 export async function svelteConfigOf(
   dir: string,
   explicit?: string,
@@ -90,13 +86,8 @@ export async function svelteConfigOf(
   };
 }
 
-/**
- * What the config found from `dir` (or `explicit`) depends on: every
- * vite.config and svelte.config from there up, and under Bun the
- * bunfig.toml of each folder with neither, each path and its text.
- * Cheap to read, so a cache of the compiler pass can tell whether the
- * config changed without loading it.
- */
+// Each config file's path and text: cheap to read, so a cache of the
+// compiler pass can tell whether the config changed without loading it.
 export function configFingerprint(dir: string, explicit?: string): string {
   const parts: string[] = [];
   for (const path of configFilesOf(dir, explicit))
@@ -128,14 +119,11 @@ export function configFilesOf(dir: string, explicit?: string): string[] {
   }
 }
 
-/**
- * Whether loading the config found from `dir` (or `explicit`) changes the
- * working directory: a vite.config outside it, whose SvelteKit (before 3)
- * reads svelte.config.js from there.
- */
+// compat: SvelteKit before 3 reads svelte.config.js from the cwd, so
+// loading a vite.config outside it changes the working directory.
 export function configNeedsChdir(dir: string, explicit?: string): boolean {
-  // Real paths both: `dir` may name the cwd through a symlink, as `/tmp`
-  // does `/private/tmp` on macOS.
+  // Real paths both, since `dir` may name the cwd through a symlink, as
+  // `/tmp` does `/private/tmp` on macOS.
   const cwd = realPath(process.cwd());
   if (explicit)
     return (
@@ -148,7 +136,6 @@ export function configNeedsChdir(dir: string, explicit?: string): boolean {
   }
 }
 
-/** The path with its symlinks resolved, or as given if it doesn't exist. */
 export const realPath = (path: string): string => {
   try {
     return realpathSync(path);
@@ -258,18 +245,17 @@ interface Vite {
 
 let resolving: Promise<unknown> = Promise.resolve();
 
-/**
- * The options a vite.config gives SvelteKit's plugin or
- * vite-plugin-svelte, by the project's own Vite; `undefined` with neither
- * (or no Vite), or `"error"` when the config fails.
- */
+// `"error"` when the config fails, not `undefined` as with neither
+// SvelteKit's plugin nor vite-plugin-svelte (or no Vite), since a failing
+// one ends the search when no svelte.config is beside it.
 async function fromVite(
   root: string,
   configFile: string,
 ): Promise<RawConfig | "error" | undefined> {
   const vite = await importVite(root);
   if (!vite) return;
-  // One at a time: SvelteKit before 3 reads svelte.config.js from the cwd.
+  // compat: one at a time, since SvelteKit before 3 reads svelte.config.js
+  // from the cwd.
   const previous = resolving;
   let done = () => {};
   resolving = new Promise<void>((resolve) => {
@@ -305,10 +291,8 @@ async function fromVite(
   }
 }
 
-/**
- * The project's Vite, by its package's ESM entry; never a dependency
- * of ours.
- */
+// The project's own Vite, by its package's ESM entry; never a dependency
+// of ours.
 async function importVite(root: string): Promise<Vite | undefined> {
   try {
     const pkgPath = createRequire(join(root, "package.json")).resolve(

@@ -27,15 +27,14 @@ import {
 import { Output } from "./output.ts";
 import { field } from "./unknown.ts";
 
-/**
- * Turns a component into TypeScript (or JS with JSDoc, for a component
- * without `lang="ts"`) that a type checker can read, the way svelte2tsx
- * does: the instance script becomes a `$$render` function, the markup an
- * `async () => {}` inside it, and the component the default export, typed
- * from what `$$render` returns. The `$$check` helpers it calls are
- * declared in `shims.d.ts`, and `svelteHTML` in
- * svelte's `svelte-html.d.ts`.
- */
+// Turns a component into TypeScript (or JS with JSDoc, for a component
+// without `lang="ts"`) that a type checker can read, the way svelte2tsx
+// does: the instance script becomes a `$$render` function, the markup an
+// `async () => {}` inside it, and the component the default export, typed
+// from what `$$render` returns. The `$$check` helpers it calls are
+// declared in `shims.d.ts`, and `svelteHTML` in
+// svelte's `svelte-html.d.ts`.
+
 const TS_LANG = /^(ts|typescript)$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const OWNS_TEMPLATE = /@(typedef|callback)\b/;
@@ -45,25 +44,24 @@ const JSDOC_LINE_START = /^\s*\/?\*+\s?/;
 const JSDOC_END = /\s*\*\/\s*$/;
 const USES_ALL_PROPS = /\$\$(restProps|props)\b/;
 const WHITESPACE = /\s/;
-/**
- * A legacy component's own names, each declared only where the source
- * uses it: otherwise a symbol the checker makes for every component.
- */
+// A legacy component's own names, each declared only where the source
+// uses it, since otherwise it's a symbol the checker makes for
+// every component.
 const LEGACY_NAMES: [RegExp, string][] = [
   [/\$\$props(?![\w$])/, "let $$props = $$check.props();"],
   [/\$\$restProps(?![\w$])/, "let $$restProps = $$check.props();"],
   [/\$\$slots(?![\w$])/, "let $$slots = $$check.any(0);"],
 ];
 
-/** Attributes svelte2tsx passes as numbers when their text is numeric. */
 const TYPING_INTERFACES = new Set(["$$Props", "$$Events", "$$Slots"]);
+// compat: svelte2tsx passes these as numbers when their text is numeric.
 const NUMBER_ATTRIBUTES = new Set(
   "aria-colcount aria-colindex aria-colspan aria-level aria-posinset aria-rowcount aria-rowindex aria-rowspan aria-setsize aria-valuemax aria-valuemin aria-valuenow results span marginheight marginwidth maxlength minlength currenttime defaultplaybackrate volume high low optimum start size border cols rows colspan rowspan tabindex".split(
     " ",
   ),
 );
 
-/** An object key as written: bare when it can be, as a message prints it. */
+// Bare when it can be, so a key reads as a message prints it.
 const keyOf = (name: string) =>
   IDENTIFIER.test(name) ? name : JSON.stringify(name);
 
@@ -114,12 +112,10 @@ interface GenericParam {
 const GENERICS_HEAD = "function $$generics<";
 const LEADING_NAME = /^\s*(?:const\s+)?([$\w]+)/;
 
-/**
- * `generics="T extends A = B, U"` as its parameters, read by the TS
- * parser, so a comma or `=>` in a constraint doesn't split it. Generics
- * that don't parse come back as one parameter over the whole text, so
- * TypeScript reports their syntax errors there, as svelte-check does.
- */
+// `generics="T extends A = B, U"` as its parameters, read by the TS
+// parser, so a comma or `=>` in a constraint doesn't split it. Generics
+// that don't parse come back as one parameter over the whole text, so
+// TypeScript reports their syntax errors there, as svelte-check does.
 function parseGenerics(generics: string): {
   params: GenericParam[];
   parsed: boolean;
@@ -161,10 +157,8 @@ function parseGenerics(generics: string): {
   return { params, parsed: true };
 }
 
-/**
- * `generics="T extends A = B, U"` as JSDoc:
- * `@template {A} [T=B]`, `@template U`.
- */
+// compat: JSDoc spells `generics="T extends A = B, U"` as
+// `@template {A} [T=B]`, `@template U`.
 function jsdocTemplates(params: GenericParam[]) {
   return params.map(({ name, isConst, constraint, fallback }) => {
     const modifier = isConst ? "const " : "";
@@ -173,13 +167,10 @@ function jsdocTemplates(params: GenericParam[]) {
 }
 
 const JSDOC_TYPE = /@type\b/;
-/** A JSDoc tag that starts a line, and its name. */
 const JSDOC_TAG = /(?:^|\n)[ \t]*(?:\*[ \t]*)?@(\w+)/g;
-/**
- * The tags a `@typedef` or `@callback` reads after it. A `@typedef`
- * reads tags only when it has no type or `{object}`, and then a
- * `@type` is its own.
- */
+// compat: the tags a `@typedef` or `@callback` reads after it. A
+// `@typedef` reads tags only when it has no type or `{object}`, and then
+// a `@type` is its own.
 const TYPEDEF_CHILDREN: Record<string, RegExp> = {
   typedef: /^(property|prop|type)$/,
   callback: /^(param|arg|argument|returns?)$/,
@@ -187,12 +178,9 @@ const TYPEDEF_CHILDREN: Record<string, RegExp> = {
 const TYPEDEF_READS_TAGS =
   /^@typedef\s+(?:\{\s*[Oo]bject(?:\[\])?\s*\}|[^{\s])/;
 
-/**
- * A JSDoc block's `@typedef` and `@callback` tags, with the tags they
- * read and any `@template`, as offsets from `offset`. `others` is
- * whether the block holds any other tag, such as a `@type` for the
- * declaration below it.
- */
+// `others` says whether the block holds any other tag, such as a `@type`
+// for the declaration below it, since those stay in place while the
+// owned tags move.
 function typedefTags(block: string, offset: number) {
   const close = block.length - 2;
   const tags = [...block.slice(3, close).matchAll(JSDOC_TAG)].map((m) => ({
@@ -252,7 +240,7 @@ function propsDeclaratorOf(
   );
 }
 
-// A node with offsets: every node svelte-ast gives but a Fragment.
+// Not a Fragment, since it's the one svelte-ast node without offsets.
 type AnyNode = Exclude<AST.SvelteNode, AST.Fragment>;
 
 /** TypeScript-only syntax in a JS script, as TypeScript reports it. */
@@ -263,13 +251,11 @@ export interface TsInJs {
   message: string;
 }
 
-/**
- * Parses a component as svelte2tsx does: when a script doesn't parse,
- * the markup is parsed with the scripts left out, and the scripts with
- * TypeScript's grammar, so a JS script with TypeScript in it is still
- * typed. A script that isn't TypeScript either, or markup that doesn't
- * parse, throws the parser's error.
- */
+// compat: as svelte2tsx parses a component: when a script doesn't parse,
+// the markup is parsed with the scripts left out, and the scripts with
+// TypeScript's grammar, so a JS script with TypeScript in it is still
+// typed. A script that isn't TypeScript either, or markup that doesn't
+// parse, throws the parser's error.
 function parseComponent(source: string): {
   ast: AST.Root;
   tsInJs: TsInJs[];
@@ -279,20 +265,14 @@ function parseComponent(source: string): {
   return parsed;
 }
 
-/**
- * A JSDoc `@type` or `@satisfies` comment, and the space after it, ending
- * the text.
- */
 const LEADING_CAST =
   /\/\*\*(?:(?!\*\/)[\s\S])*@(?:type|satisfies)\b(?:(?!\*\/)[\s\S])*\*\/\s*$/;
 const TEMPLATE_EXPRESSIONS = ["expression", "test"];
 
-/**
- * A JSDoc cast in markup, `{/** @type {T} *\/ (value).x}`, comes before
- * the expression's start, the parenthesis, so code copied from the start
- * would drop it. Each template expression starts at its cast instead, as
- * svelte2tsx keeps it.
- */
+// A JSDoc cast in markup, `{/** @type {T} *\/ (value).x}`, comes before
+// the expression's start, the parenthesis, so code copied from the start
+// would drop it. Each template expression starts at its cast instead, as
+// svelte2tsx keeps it.
 function includeLeadingCasts(node: unknown, source: string): void {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
@@ -385,10 +365,8 @@ const TS_ONLY: Record<string, [code: string, message: string]> = {
   ],
 };
 
-/**
- * Where TypeScript reports a JS file's TypeScript syntax: the type, the
- * name, or the node.
- */
+// compat: where TypeScript reports a JS file's TypeScript syntax: the
+// type, the name, or the node.
 function typescriptOnly(program: AST.SvelteNode): TsInJs[] {
   const found: TsInJs[] = [];
   walk(program, {
@@ -434,7 +412,8 @@ function startOf(node: object, key: string): number | undefined {
   return typeof start === "number" ? start : undefined;
 }
 
-// `createEventDispatcher(…)`, which types the events a component sends.
+// Found because `createEventDispatcher(…)` types the events a
+// component sends.
 function isDispatcherCall(
   init: Expression | null | undefined,
 ): init is SimpleCallExpression {
@@ -445,7 +424,7 @@ function isDispatcherCall(
   );
 }
 
-// An export's name may be a string, as in `export { a as "b c" }`.
+// spec: an export's name may be a string, as in `export { a as "b c" }`.
 function nameOf(name: Identifier | StringLiteral): string {
   return name.type === "Identifier" ? name.name : name.value;
 }
@@ -487,7 +466,6 @@ export function emit(
   const out = new Output(source);
   const instance = ast.instance;
   const module = ast.module;
-  /** The component's language, as its scripts say. */
   const lang = [instance, module].some((script) =>
     script?.attributes?.some(
       (a) => a.name === "lang" && TS_LANG.test(textOf(a)),
@@ -502,16 +480,19 @@ export function emit(
   // Typed as TS, it's checked as TS; a JS component is only with `checkJs`.
   if (tsInJs.length > 0 && !checkJs) out.raw("// @ts-nocheck\n");
   let uid = 0;
-  /** `$:` statements and transition directives, as source ranges. */
+  // The checks after emit drop some of TypeScript's errors in `$:`
+  // statements and transition directives, so they need these ranges.
   const reactive: [number, number][] = [];
   const transitions: [number, number][] = [];
-  /** An element's repeated `on:`s, whose keys repeat in its object. */
+  // An element's repeated `on:`s repeat their keys in its object, so the
+  // checks after emit drop TypeScript's duplicate-key error there.
   const repeatedKeys: [number, number][] = [];
-  /** Each `<slot>`'s attributes, by slot name. */
   const slots = new Map<string, Node[]>();
-  /** Events the component forwards: an element's DOM event, or `any`. */
+  // Each forwarded event's type: an element's DOM event, or `any` when
+  // only a component's `on:` names it.
   const forwarded = new Map<string, string>();
-  /** Svelte 5 compiles runes components to functions, typed by `$props()`. */
+  // compat: Svelte 5 compiles runes components to functions, typed
+  // by `$props()`.
   const runes = svelte >= 5 && isRunesMode(source);
   const bindingChecks: BindingCheck[] = [];
 
@@ -539,10 +520,7 @@ export function emit(
   };
 
   // --- Module script and the instance script's imports, at the top level.
-  /**
-   * Copies a statement, pointing an import that leaves the workspace at
-   * its target.
-   */
+
   const copyStatement = (s: Program["body"][number]) => {
     const from = "source" in s ? s.source : null;
     const spec = from?.value;
@@ -562,10 +540,8 @@ export function emit(
     out.copy(at, module.content.end).raw("\n");
   }
   const body = instance?.content.body ?? [];
-  /**
-   * Svelte 5's `await` at the instance script's top level makes
-   * `$$render` async.
-   */
+  // compat: Svelte 5's `await` at the instance script's top level makes
+  // `$$render` async.
   let topLevelAwait = false;
   if (svelte >= 5)
     for (const s of body)
@@ -575,11 +551,9 @@ export function emit(
           return FUNCTION.test(node.type) ? SKIP : undefined;
         },
       });
-  /**
-   * The comments above each import, which move with it, as in svelte2tsx:
-   * a `@ts-expect-error` there applies to it. A JSDoc block that moves to
-   * the top level on its own (a `@typedef` or `@template`) is left to that.
-   */
+  // The comments above each import move with it, as in svelte2tsx, since
+  // a `@ts-expect-error` there applies to it. A JSDoc block that moves to
+  // the top level on its own (a `@typedef` or `@template`) is left to that.
   const importComments: [number, number][] = [];
   let previousEnd = instance?.content.start ?? 0;
   for (const s of body) {
@@ -599,8 +573,10 @@ export function emit(
   }
 
   // --- svelte2tsx's typing interfaces: `$$Props`, `$$Events`, `$$Slots`.
+
   const typed = new Set<string>();
-  /** Where `$$Props` is declared: an error in checking it points there. */
+  // An error in checking `$$Props` points at its declaration, so the
+  // check's code maps here.
   let propsDeclaredAt = 0;
   for (const s of body) {
     const d = s.type === "ExportNamedDeclaration" ? s.declaration : s;
@@ -619,21 +595,21 @@ export function emit(
 
   // --- Generics: `generics="…"` in TS, `@template` blocks in JS. TS 7 reads
   // only the JSDoc block right above a function, so merge the tags into one.
-  /** JSDoc blocks moved out of the instance script. */
+
+  // Moved out of the instance script, so its copy leaves them out.
   const templateBlocks: [number, number][] = [];
-  /** Whether its syntax errors are the user's: `generics` that don't parse. */
+  // True when `generics` don't parse, since then the syntax errors are
+  // the user's.
   let userSyntax = false;
-  /** The component's type parameters, in TS: `generics="…"` and `$$Generic`. */
+  // Only in TS: from `generics="…"` and `$$Generic`.
   const typeParams: string[] = [];
-  /** Each type parameter's name, as a type argument passes it. */
   const typeParamNames: string[] = [];
-  /**
-   * Writes each type parameter, its source text mapped, so an error in
-   * one (a constraint naming a missing type) is reported where it's
-   * written. Only `$$render` uses it, so each error is reported once.
-   */
+  // Each type parameter, its source text mapped, so an error in one (a
+  // constraint naming a missing type) is reported where it's written.
+  // Only `$$render` uses it, so each error is reported once.
   const typeParamWriters: (() => void)[] = [];
-  /** `type T = $$Generic<C>` statements, which become type parameters. */
+  // `type T = $$Generic<C>` statements become type parameters, so the
+  // instance script's copy skips them.
   const genericAliases = new Set<Program["body"][number]>();
   if (instance && isTs)
     for (const s of body) {
@@ -653,18 +629,18 @@ export function emit(
           : s.id.name,
       );
       typeParamNames.push(s.id.name);
-      // Unmapped: svelte-check reports no error in a `$$Generic` constraint.
+      // Unmapped, since svelte-check reports no error in a
+      // `$$Generic` constraint.
       const param = typeParams[typeParams.length - 1] ?? "";
       typeParamWriters.push(() => out.raw(param));
     }
   let generics = "";
-  /** In JS, the component's `@template` tags, written right above `$$render`. */
+  // Only in JS, written right above `$$render`, since TS 7 reads only the
+  // JSDoc block right above a function.
   let templateDoc = "";
-  /**
-   * In JS, `generics="…"` as type parameters and `@template` tags, for the
-   * component's type. `@template` alone doesn't make the component
-   * generic, as in svelte-check.
-   */
+  // In JS, `generics="…"` as type parameters and `@template` tags, for the
+  // component's type. `@template` alone doesn't make the component
+  // generic, as in svelte-check.
   const jsGenerics: { params: string[]; names: string[]; tags: string[] } = {
     params: [],
     names: [],
@@ -747,10 +723,10 @@ export function emit(
   if (typeParams.length > 0) generics = `<${typeParams.join(", ")}>`;
 
   // --- Stores: `$name` is declared right after `name`, or at the start.
+
   const storeAfter = new Map<number, string[]>();
   const storeAtStart: string[] = [];
   const seenStores = new Set<string>();
-  /** Each store's `$name` uses, as source offsets. */
   const storeUses = new Map<string, number[]>();
   for (const scope of [scopes.instance, scopes.module])
     for (const b of scope?.declarations?.values() ?? [])
@@ -773,7 +749,9 @@ export function emit(
           storeAfter.set(top.end, [...(storeAfter.get(top.end) ?? []), b.name]);
         else storeAtStart.push(b.name);
       }
-  /** Generated `$name` declarations, which check that `name` is a store. */
+  // A generated `$name` declaration checks that `name` is a store; the
+  // checks after emit need it, since svelte-check reports that error at
+  // each use.
   const storeDeclarations: StoreDeclaration[] = [];
   const declareStore = (name: string) => {
     const start = out.code.length;
@@ -787,7 +765,7 @@ export function emit(
   };
 
   // --- Markup.
-  /** A value with no expression in it: `a`, `a="b"`. */
+
   const isStatic = (value: AST.Attribute["value"]) =>
     value === true ||
     (Array.isArray(value) ? value : [value]).every((p) => p.type === "Text");
@@ -823,11 +801,9 @@ export function emit(
   const expression = (node: { start: number; end: number }) =>
     out.raw("(").copy(node.start, node.end).raw(")");
 
-  /**
-   * `name(element, …extra, value)`: an action's, transition's or
-   * animation's call. An error about the element points at the name,
-   * after the colon, as svelte-check reports it.
-   */
+  // compat: an action's, transition's or animation's call,
+  // `name(element, …extra, value)`. An error about the element points at
+  // the name, after the colon, as svelte-check reports it.
   const directiveCall = (
     a: AST.UseDirective | AST.TransitionDirective | AST.AnimateDirective,
     tag: string,
@@ -840,7 +816,7 @@ export function emit(
     out.raw(")");
   };
 
-  /** Writes an element's directives that aren't attributes, after it. */
+  // After the element, since they aren't attributes.
   const directives = (
     node: AST.ElementLike,
     elementId: string,
@@ -872,7 +848,7 @@ export function emit(
     }
   };
 
-  /** `{name}`'s name, which svelte2tsx writes as a shorthand property. */
+  // compat: svelte2tsx writes `{name}` as a shorthand property.
   const shorthandOf = (a: AST.Attribute): Identifier | undefined => {
     const value = Array.isArray(a.value) ? a.value[0] : a.value;
     return source[a.start] === "{" &&
@@ -882,10 +858,8 @@ export function emit(
       ? value.expression
       : undefined;
   };
-  /**
-   * An element's attribute that writes nothing: a slot's name, and a
-   * `data-` attribute with no expression, as any value goes.
-   */
+  // A slot's name writes nothing, nor does a `data-` attribute with no
+  // expression, since any value goes.
   const writesNothing = (a: Node, inComponent: boolean) =>
     a.type === "Attribute" &&
     ((inComponent && a.name === "slot") ||
@@ -935,11 +909,9 @@ export function emit(
       bound(a.expression).raw(",");
     } else if (a.type === "AttachTag") attach(a);
   };
-  /**
-   * `() => x = any`: a `bind:` target can be written, so its type isn't
-   * narrowed to its first value. An `as`, `satisfies` or `!` comes off, as
-   * an assignment target can't have one.
-   */
+  // `() => x = any`: a `bind:` target can be written, so its type isn't
+  // narrowed to its first value. An `as`, `satisfies` or `!` comes off, as
+  // an assignment target can't have one.
   const widen = (e: Expression) => {
     let target = e;
     while (
@@ -953,10 +925,8 @@ export function emit(
       .copy(target.start, target.end)
       .raw(" = $$check.any(null);");
   };
-  /**
-   * `bind:x={get, set}` as svelte2tsx checks it: `set` takes what
-   * `get` returns.
-   */
+  // compat: svelte2tsx checks `bind:x={get, set}` so that `set` takes what
+  // `get` returns.
   const isGetSet = (e: Expression): e is SequenceExpression =>
     e.type === "SequenceExpression" && e.expressions.length === 2;
   const bound = (e: Expression) => {
@@ -966,7 +936,7 @@ export function emit(
     out.raw("$$check.getSet(").copy(get.start, get.end).raw(",");
     return out.copy(set.start, set.end).raw(")");
   };
-  /** `{@attach fn}`, which the element's typings take under a symbol key. */
+  // compat: the element's typings take `{@attach fn}` under a symbol key.
   const attach = (a: AST.AttachTag) =>
     out
       .raw('[Symbol("@attach")]:')
@@ -990,8 +960,8 @@ export function emit(
     const id = `$$_el${uid++}`;
     const { attributes } = node;
     const boundary = node.type === "SvelteBoundary";
-    // An error about the whole attributes object points at the tag name's
-    // last letter, as svelte2tsx maps it, or after
+    // compat: an error about the whole attributes object points at the tag
+    // name's last letter, as svelte2tsx maps it, or after
     // `<svelte:element this>`'s value.
     const objectAt =
       node.type === "RegularElement"
@@ -999,9 +969,9 @@ export function emit(
         : node.type === "SvelteElement"
           ? node.tag.end
           : node.start + 1;
-    // A repeated `on:` repeats its key, as svelte2tsx writes it: the last
-    // handler is the key's type, and TypeScript reports an error in it at
-    // each key. That the key repeats (TS1117) is dropped, as svelte-check
+    // compat: a repeated `on:` repeats its key, as svelte2tsx writes it: the
+    // last handler is the key's type, and TypeScript reports an error in it
+    // at each key. That the key repeats (TS1117) is dropped, as svelte-check
     // drops it. Any other repeat, which the compiler rejects, gets its own
     // `createElement` call.
     const seen = new Set<string>();
@@ -1018,10 +988,10 @@ export function emit(
       out.raw(");");
     }
     // An element whose attributes write nothing checks `{}` against
-    // attributes that are all optional: nothing to report, while the call
-    // has the checker build that tag's attribute types, some 800
-    // instantiations. A custom element (`my-el`) keeps it, as its declared
-    // attributes can be required.
+    // attributes that are all optional, so it can't report anything, while
+    // the call has the checker build that tag's attribute types, some 800
+    // instantiations. A custom element (`my-el`) keeps it, since its
+    // declared attributes can be required.
     const checksNothing =
       node.type === "RegularElement" &&
       !node.name.includes("-") &&
@@ -1078,7 +1048,6 @@ export function emit(
     out.raw("}\n");
   };
 
-  /** A component's children: its default slot, named slots and snippets. */
   const attributesOf = (node: AST.SvelteNode): AST.ElementLike["attributes"] =>
     "attributes" in node && "fragment" in node ? node.attributes : [];
   const slotOf = (slotted: AST.SvelteNode) =>
@@ -1093,14 +1062,12 @@ export function emit(
     attributesOf(node).filter(
       (a): a is AST.LetDirective => a.type === "LetDirective",
     );
-  /**
-   * `let:` props from a slot. A slot the component doesn't have is reported
-   * where svelte-check reports it: after the last `let:` (its last letter
-   * at the tag's end), or for a named slot (`slotted`, its element) at the
-   * `slot` attribute's end if that's sooner; a named one even without
-   * `let:`, at the element's `<`, or the attribute's end once a `bind:`
-   * comes before it in the output.
-   */
+  // compat: `let:` props from a slot. A slot the component doesn't have is
+  // reported where svelte-check reports it: after the last `let:` (its
+  // last letter at the tag's end), or for a named slot (`slotted`, its
+  // element) at the `slot` attribute's end if that's sooner; a named one
+  // even without `let:`, at the element's `<`, or the attribute's end once
+  // a `bind:` comes before it in the output.
   const destructureLets = (
     letDirectives: AST.LetDirective[],
     from: string,
@@ -1405,7 +1372,9 @@ export function emit(
     }
   };
 
-  /** Root snippets that read no instance binding, nor such a snippet. */
+  // Only a root snippet that reads no instance binding, nor such a
+  // snippet, can go to the top level, since there it can't read the
+  // instance's names.
   function hoistable(snippets: AST.SnippetBlock[]): Set<AST.SnippetBlock> {
     const names = new Set(snippets.map((s) => s.expression.name));
     const reads = new Map<
@@ -1417,7 +1386,8 @@ export function emit(
       walk(s, {
         enter(node, parent) {
           if (node === s.expression) return;
-          // `<Foo>` reads `Foo`, which the instance script may import.
+          // `<Foo>` counts as reading `Foo`, since the instance script may
+          // import it.
           let name: string | undefined;
           if (node.type === "Component") name = node.name.split(".")[0];
           else if (node.type === "Identifier" && isReference(node, parent))
@@ -1449,14 +1419,12 @@ export function emit(
     return kept;
   }
 
-  /** A snippet's parameters, as written. */
   function parameters(node: AST.SnippetBlock) {
     for (const [i, p] of node.parameters.entries()) {
       if (i) out.raw(",");
       out.copy(p.start, p.end);
     }
   }
-  /** A snippet passed as a prop: a component's, or `<svelte:boundary>`'s. */
   function snippetProp(node: AST.SnippetBlock) {
     out.from(node.expression.start, () => out.raw(keyOf(node.expression.name)));
     out.raw(":(");
@@ -1465,16 +1433,15 @@ export function emit(
     fragment(node.body);
     out.raw("}; return $$check.any(0); },");
   }
-  /**
-   * A snippet as svelte2tsx declares it: an arrow that returns a
-   * snippet's result.
-   */
+  // compat: as svelte2tsx declares a snippet: an arrow that returns a
+  // snippet's result.
   function snippet(node: AST.SnippetBlock) {
     out.raw("const ").copy(node.expression.start, node.expression.end);
     if (isTs) {
       out.raw(" = ");
       if (node.typeParams) {
-        // An error in them points at their `<`, as svelte2tsx maps them.
+        // compat: an error in them points at their `<`, as svelte2tsx
+        // maps them.
         const at = source.indexOf("<", node.expression.end);
         out.from(at, () => out.raw(`<${node.typeParams}>`));
       }
@@ -1489,10 +1456,9 @@ export function emit(
     out.raw("}; return $$check.any(0); };\n");
   }
 
-  /**
-   * Snippets first, as svelte2tsx hoists them, then `{@const}` tags: both
-   * are visible to the whole fragment. The root's snippets start `$$render`.
-   */
+  // Snippets first, as svelte2tsx hoists them, then `{@const}` tags, since
+  // both are visible to the whole fragment. The root's snippets
+  // start `$$render`.
   function fragment(
     f: AST.Fragment | null | undefined,
     hoist = f !== ast.fragment,
@@ -1515,7 +1481,7 @@ export function emit(
   }
 
   // With a module script, a root snippet that reads nothing of the
-  // instance's goes to the top level, where the module script can export it.
+  // instance's goes to the top level, so the module script can export it.
   const rootSnippets = ast.fragment.nodes.filter(
     (n): n is AST.SnippetBlock => n.type === "SnippetBlock",
   );
@@ -1550,6 +1516,7 @@ export function emit(
   for (const n of rootSnippets) if (!moduleSnippets.has(n)) snippet(n);
 
   // --- Instance script, statement by statement.
+
   const props: {
     name: string;
     local: string;
@@ -1557,16 +1524,17 @@ export function emit(
     /** Its type annotation, for checking `$$Props`. */
     type?: string | undefined;
   }[] = [];
-  /** `[exported, local]` names of what the instance script exports. */
+  // `[exported, local]`, since an export can rename: `export { a as b }`.
   const exportsOf: [string, string][] = [];
-  /** In runes mode: the props object, typed as `$props()` is. */
+  // Only in runes mode: the props object, typed as `$props()` is.
   let runesProps: string | undefined;
-  /** In runes mode: the props `$bindable()` marks. */
+  // Only in runes mode: the props `$bindable()` marks.
   const bindings: string[] = [];
-  /** `let {…} = $props()` as svelte2tsx types it, `gap` the text before it. */
   const kitRoute = isKitRouteFile(basename);
   const kitLayout = kitRoute && basename.includes("layout");
   const kitError = isKitErrorFile(basename);
+  // compat: `let {…} = $props()` as svelte2tsx types it, `gapStart` the
+  // start of the text before it.
   const propsRune = (
     s: Program["body"][number],
     d: VariableDeclarator,
@@ -1650,7 +1618,7 @@ export function emit(
       } else out.copy(s.start, s.end);
       runesProps = declared ? "{} as any as $$ComponentProps" : "{} as any";
     } else {
-      // The last JSDoc `@type` right before it.
+      // compat: TypeScript reads the last JSDoc `@type` right before it.
       const comment = [
         ...source.slice(gapStart, pattern.start).matchAll(JSDOC_BLOCK),
       ]
@@ -1670,10 +1638,8 @@ export function emit(
     if (locals.length > 0) out.raw(`;${locals.map((l) => `${l};`).join("")}`);
   };
 
-  /**
-   * A top-level variable's type annotation, as written. A prop is typed by
-   * it rather than `typeof`, which would narrow it to its initial value.
-   */
+  // A prop is typed by its annotation, as written, rather than `typeof`,
+  // which would narrow it to its initial value.
   const annotationOf = (name: string): string | undefined => {
     for (const s of body) {
       const d = s.type === "ExportNamedDeclaration" ? s.declaration : s;
@@ -1689,7 +1655,8 @@ export function emit(
     return;
   };
 
-  /** Copies [from, to), leaving out `@template` blocks and imports' comments. */
+  // Moved, so each copy of [from, to) leaves them out: `@template` blocks
+  // and imports' comments.
   const moved = [...templateBlocks, ...importComments].sort(
     (a, b) => a[0] - b[0],
   );
@@ -1713,7 +1680,8 @@ export function emit(
         (m) => JSDOC_TYPE.test(m[0]),
       ) ||
       (decl.init.type === "Literal" && typeof decl.init.value === "boolean"));
-  /** `let`s exported by name, `export { className as class }`: props too. */
+  // compat: a `let` exported by name, `export { className as class }`, is
+  // a prop too.
   const exportedLets = new Set<string>(
     runes
       ? []
@@ -1737,7 +1705,8 @@ export function emit(
       if (s.type === "ExportNamedDeclaration") {
         const d = s.declaration;
         if (d) {
-          // A route's `data`, `form` and `snapshot` get SvelteKit's types.
+          // compat: svelte-check gives a route's `data`, `form` and
+          // `snapshot` SvelteKit's types.
           let at = d.start;
           if (d.type === "VariableDeclaration")
             for (const decl of d.declarations) {
@@ -1830,7 +1799,8 @@ export function emit(
         const declarator = propsDeclaratorOf(s);
         if (declarator) propsRune(s, declarator, gapStart);
       } else {
-        // `createEventDispatcher()` dispatches what `$$Events` declares.
+        // compat: `createEventDispatcher()` dispatches what
+        // `$$Events` declares.
         const call =
           typed.has("$$Events") && s.type === "VariableDeclaration"
             ? s.declarations
@@ -1865,10 +1835,12 @@ export function emit(
   out.raw("};\n");
 
   // --- What the component exposes. With `accessors`, props are exports too.
+
   const accessors = ast.options?.attributes?.some(
     (a) => a.name === "accessors",
   );
-  /** Whether a value reads a name the markup declares (`{#each}`, `let:`). */
+  // A slot's props are written outside the markup, so a value that reads
+  // a name the markup declares (`{#each}`, `let:`) can't be.
   const markupScoped = (
     value:
       AST.Attribute["value"] | Pick<AST.ExpressionTag, "type" | "expression">,
@@ -1887,7 +1859,8 @@ export function emit(
         });
     return scoped;
   };
-  /** An `{#each}` item's type, as svelte2tsx gives a slot prop that is one. */
+  // compat: svelte2tsx gives a slot prop that is an `{#each}` item the
+  // item's type.
   const eachItemOf = (value: AST.Attribute["value"]): string | undefined => {
     const parts = Array.isArray(value) ? value : [value];
     const only = parts.length === 1 ? parts[0] : undefined;
@@ -1926,8 +1899,9 @@ export function emit(
       bindingChecks,
     };
   }
-  // `$$Props` is the props' type, once it agrees with the `export let`s.
-  /** The props' type as declared: in order, optional with a default. */
+  // `$$Props` is the props' type, once it agrees with the `export let`s,
+  // the declared props: in order, a prop with a default optional, since
+  // svelte-check's messages print them that way.
   const declaredProps = `{${props.map((p) => `${keyOf(p.name)}${p.optional ? "?" : ""}: ${p.type ?? `typeof ${p.local}`}`).join(", ")}}`;
   out.raw("return { props: ");
   if (typed.has("$$Props")) {
@@ -1978,7 +1952,8 @@ export function emit(
         out.raw("...").copy(a.expression.start, a.expression.end).raw(", ");
     out.raw("}, ");
   }
-  // `createEventDispatcher<Events>()` types the events it dispatches.
+  // compat: `createEventDispatcher<Events>()` types the events
+  // it dispatches.
   const dispatcher = body
     .flatMap((s) => (s.type === "VariableDeclaration" ? s.declarations : []))
     .map((d) => d.init)
@@ -1995,18 +1970,17 @@ export function emit(
   const optional = props
     .filter((p) => p.optional)
     .map((p) => JSON.stringify(p.name));
-  // `$$restProps` or `$$props` lets a parent pass any prop.
+  // compat: `$$restProps` or `$$props` lets a parent pass any prop.
   const anyProp = USES_ALL_PROPS.test(source);
   const hasSlots = slots.size > 0 || typed.has("$$Slots");
   if (topLevelAwait) out.raw("const $$$render = await $$render();\n");
-  /**
-   * A legacy component's props, events and slots, from `$$render`'s
-   * return type: the types svelte-check gives them, which messages print.
-   */
+  // compat: a legacy component's props, events and slots, from
+  // `$$render`'s return type: the types svelte-check gives them, which
+  // messages print.
   const legacyTypes = (rendered: string) => {
     const part = (name: string) => `${rendered}["${name}"]`;
-    // `$$Props`, or in TypeScript the props' declared type, says which
-    // props are optional; in JS, those with a default are.
+    // compat: `$$Props`, or in TypeScript the props' declared type, says
+    // which props are optional; in JS, those with a default are.
     let propsType = part("props");
     let slotTypes = part("slots");
     if (!typed.has("$$Props") && !isTs) {
@@ -2102,7 +2076,7 @@ export function emit(
     bindingChecks,
   };
 
-  /** `$$render`'s return type, named once for the default export's. */
+  // Named once, since the default export's type reads it several times.
   function renderedType() {
     const type = topLevelAwait
       ? "typeof $$$render"
@@ -2115,7 +2089,7 @@ export function emit(
     return "$$Rendered";
   }
 
-  /** The default export, typed: nothing to infer, so nothing to call. */
+  // The default export, typed: nothing to infer, so nothing to call.
   function declareComponent(type: string) {
     out.raw(
       isTs
@@ -2124,10 +2098,8 @@ export function emit(
     );
   }
 
-  /**
-   * A runes component: a function typed by `$props()`, as svelte2tsx
-   * types it.
-   */
+  // compat: a runes component is a function typed by `$props()`, as
+  // svelte2tsx types it.
   function runesExport() {
     const exported = `{${entries(exportsOf)}}`;
     const bindable = `$$check.bindings(${bindings.length > 0 ? bindings.map((b) => JSON.stringify(b)).join(", ") : '""'})`;

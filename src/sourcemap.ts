@@ -5,7 +5,7 @@ const DIGITS = new Map([...BASE64].map((char, i) => [char, i]));
 /** One mapping: generated column, original line and column (0-based). */
 type Segment = [column: number, line: number, originalColumn: number];
 
-/** The VLQ-encoded `mappings` of a source map, line by line. */
+// spec: Source Map v3 `mappings`, base64 VLQ deltas, line by line.
 function decode(mappings: string): Segment[][] {
   const lines: Segment[][] = [];
   let line = 0;
@@ -39,10 +39,8 @@ function decode(mappings: string): Segment[][] {
   return lines;
 }
 
-/**
- * Maps a 1-based line and column in generated code back to the original,
- * through a source map; unmapped positions come back as they are.
- */
+// Lines and columns are 1-based. A position the map doesn't cover comes
+// back unchanged, so a caller always gets one.
 export function originalPosition(
   map: { mappings: string } | undefined,
 ): (line: number, column: number) => { line: number; column: number } {

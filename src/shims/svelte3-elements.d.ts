@@ -46,7 +46,7 @@ declare namespace svelteHTML {
       ? SVGElementTagNameMap[Key]
       : any;
 
-  // For a project to augment, as with Svelte 4's.
+  // Empty, so a project can augment them, as with Svelte 4's.
   interface HTMLAttributes<T extends EventTarget = any> {}
   interface SVGAttributes<T extends EventTarget = any> {}
 

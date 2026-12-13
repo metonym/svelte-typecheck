@@ -80,20 +80,17 @@ The daemon:
 Exits 1 on an error, or a warning with --fail-on-warnings, and 2 when
 called wrong: an unknown option, or a missing or bad value.`;
 
-/** Turns `--daemon` on for every run, as the flag does. */
 export const DAEMON_ENV = "SVELTE_TYPECHECK_DAEMON";
-/** A daemon's own argument, before its socket. */
+// Only a daemon's own command line has it, before its socket.
 export const SERVE = "--serve-daemon";
 
 const truthy = (value: string | undefined) =>
   value !== undefined && value !== "" && value !== "0" && value !== "false";
 
-/**
- * Whether a run goes to a daemon: `--daemon` or `SVELTE_TYPECHECK_DAEMON`,
- * but not with `--no-daemon`, `--watch` (a process kept alive already) or
- * on CI, where a machine runs once and a daemon would only linger. Never
- * for a daemon itself, which would start another, and that one another.
- */
+// `--daemon` or `SVELTE_TYPECHECK_DAEMON`, but not with `--no-daemon`,
+// `--watch` (a process kept alive already) or on CI, where a machine runs
+// once and a daemon would only linger. Never for a daemon itself, which
+// would start another, and that one another.
 export function wantsDaemon(
   argv: string[],
   env: NodeJS.ProcessEnv = processEnv(),
@@ -105,13 +102,14 @@ export function wantsDaemon(
   return own.includes("--daemon") || truthy(env[DAEMON_ENV]);
 }
 
-/** svelte-typecheck's arguments: those before `--`, the checker's after. */
+// Only those before `--`, since the checker's come after.
 const ownArguments = (argv: string[]) => {
   const end = argv.indexOf("--");
   return end === -1 ? argv : argv.slice(0, end);
 };
 
-/** The arguments without the daemon's own flags, as the run takes them. */
+// What a daemon runs: without the daemon flags, which only
+// `cli.ts` reads.
 export const runArguments = (argv: string[]): string[] => {
   const own = ownArguments(argv);
   return [
@@ -129,10 +127,8 @@ type Values = ReturnType<
   typeof parseArgs<{ options: typeof OPTIONS }>
 >["values"];
 
-/**
- * The run's flags, or the exit code once it's answered here: help, the
- * version, or a usage error.
- */
+// An exit code only when the run ends here: help, the version, or a
+// usage error.
 export async function front(argv: string[]): Promise<Flags | 0 | 2> {
   let flags: Flags;
   try {
@@ -180,10 +176,8 @@ export class UsageError extends Error {
   }
 }
 
-/**
- * svelte-typecheck's flags, and the checker's: whatever follows `--`, as
- * `npm run` and `cargo test` take theirs.
- */
+// compat: the checker's arguments are whatever follows `--`, as `npm run`
+// and `cargo test` take theirs.
 export function parse(argv: string[]): Flags {
   const end = argv.indexOf("--");
   const rest = end === -1 ? [] : argv.slice(end + 1);

@@ -19,25 +19,21 @@ const TRAILING_COMMA = /,(\s*[}\]])/g;
 const STRING = /"(?:[^"\\]|\\.)*"/g;
 const PLACEHOLDER = /"\0(\d+)"/g;
 const WILDCARD = /[*?{]/;
-/**
- * A dot in the last segment, whichever separator: `D:\\a\\.tmp\\b`
- * has none.
- */
+// Either separator ends the last segment, so `D:\\a\\.tmp\\b` has
+// no extension.
 const HAS_EXTENSION = /\.[^/\\]+$/;
 const NODE_MODULES_JS = /\/node_modules\/.+\.[cm]?js$/;
 const DEFAULT_EXCLUDE = ["node_modules", "bower_components", "jspm_packages"];
-/**
- * A path TypeScript resolves from the folder of the tsconfig it compiles,
- * not of the one that sets it, and doesn't rebase.
- */
+// compat: TypeScript resolves a `${configDir}` path from the folder of
+// the tsconfig it compiles, not of the one that sets it, and doesn't
+// rebase it.
 const CONFIG_DIR = /^\$\{configDir\}/i;
-/**
- * Path options to write expanded where the generated tsconfig extends
- * the project's.
- */
+// Written expanded where the generated tsconfig extends the project's,
+// since `${configDir}` would resolve from the generated one's folder.
 const CONFIG_DIR_OPTIONS = ["baseUrl", "rootDir", "typeRoots"] as const;
 
-/** A tsconfig's JSON, comments and trailing commas allowed. */
+// compat: a tsconfig allows comments and trailing commas, so
+// `JSON.parse` alone can't read one.
 function parseJsonc(text: string): unknown {
   const strings: string[] = [];
   const stripped = text
@@ -108,7 +104,8 @@ type ConfigDirOptions = Partial<
   Record<(typeof CONFIG_DIR_OPTIONS)[number], string | string[]>
 >;
 
-/** A tsconfig's inputs; `${configDir}` is the folder of the one read first. */
+// `${configDir}` is the folder of the one read first, since TypeScript
+// resolves it from the tsconfig it compiles.
 function readInputs(
   path: string,
   read: string[] = [],
@@ -130,7 +127,8 @@ function readInputs(
       ? resolve(dir, base)
       : createRequire(path).resolve(base);
     const baseInputs = readInputs(basePath, read, configDir);
-    // As TypeScript rewrites them: from the base's folder to this one's.
+    // compat: rebased as TypeScript rewrites them, from the base's folder
+    // to this one's.
     const difference = toPosix(relative(dir, dirname(basePath)));
     const rebase = (specs: string[] | undefined) =>
       specs?.map((spec) =>
@@ -150,7 +148,8 @@ function readInputs(
   const options = config.compilerOptions;
   const baseUrl = options?.baseUrl ? at(dir, options.baseUrl) : undefined;
   const pathsBase = baseUrl ?? inputs.baseUrl ?? dir;
-  // Set here, an option replaces the one inherited.
+  // Set here, an option replaces the one inherited, so it's dropped even
+  // when the new value has no `${configDir}`.
   const configDirOptions = { ...inputs.configDirOptions };
   for (const name of CONFIG_DIR_OPTIONS) {
     const value = options?.[name];
@@ -211,10 +210,8 @@ function findUp(from: string, name: string): string | undefined {
   }
 }
 
-/**
- * The nearer of tsconfig.json and jsconfig.json, from `dir` up, as
- * svelte-check picks.
- */
+// compat: the nearer of tsconfig.json and jsconfig.json, from `dir` up,
+// as svelte-check picks.
 function findTsconfig(dir: string): string | undefined {
   const ts = findUp(dir, "tsconfig.json");
   const js = findUp(dir, "jsconfig.json");
@@ -222,17 +219,11 @@ function findTsconfig(dir: string): string | undefined {
 }
 
 const toPosix = (path: string) => path.split(sep).join("/");
-/**
- * A path as svelte-check's TypeScript prints it: `/`-separated, a Windows
- * drive lowercase.
- */
+// compat: as svelte-check's TypeScript prints a path: `/`-separated, a
+// Windows drive lowercase.
 export const asTypeScriptPath = (path: string): string =>
   toPosix(path).replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
 
-/**
- * Splits an absolute glob into the folder before its first wildcard and
- * the rest.
- */
 function splitGlob(pattern: string): [base: string, rest: string] {
   const parts = toPosix(pattern).split("/");
   const at = parts.findIndex((part) => WILDCARD.test(part));
@@ -240,10 +231,8 @@ function splitGlob(pattern: string): [base: string, rest: string] {
   return [parts.slice(0, at).join("/") || "/", parts.slice(at).join("/")];
 }
 
-/**
- * A tsconfig `include` entry as a glob for `.svelte` files, as
- * svelte-check reads it.
- */
+// compat: a tsconfig `include` entry as a glob for `.svelte` files, as
+// svelte-check reads it.
 function svelteGlobOf(
   pattern: string,
   extension = ".svelte",
@@ -283,7 +272,8 @@ function includedFiles(
   return [...found].sort();
 }
 
-/** A matcher for absolute paths, from absolute tsconfig-style patterns. */
+// compat: as in a tsconfig, a pattern without a wildcard also names
+// a folder.
 function absoluteMatcher(patterns: string[]): (path: string) => boolean {
   const globs = patterns.flatMap((p) => {
     const posix = toPosix(p);
@@ -364,12 +354,10 @@ interface ProjectOptions {
   components?: string[] | undefined;
 }
 
-/**
- * The files to check. With a tsconfig (given, or the nearest from the
- * workspace up), the components it includes, and its TS and JS files'
- * errors reported too. With none, every component under the workspace but
- * `ignore`, and only theirs.
- */
+// With a tsconfig (given, or the nearest from the workspace up), the
+// components it includes, and its TS and JS files' errors reported too.
+// With none, every component under the workspace but `ignore`, and
+// only theirs.
 export function projectOf(options: ProjectOptions): Project {
   const { workspace } = options;
   const tsconfig = tsconfigOf(workspace, options.tsconfig);
@@ -498,7 +486,8 @@ export function pagesOf(
     .sort();
 }
 
-/** The nearest package.json's `imports`, as `paths` with absolute targets. */
+// As `paths` with absolute targets, so they merge under the tsconfig's
+// own `paths`.
 function importsOf(dir: string): Record<string, string[]> {
   const path = findUp(dir, "package.json");
   if (!path) return {};
@@ -517,7 +506,8 @@ function importsOf(dir: string): Record<string, string[]> {
   return paths;
 }
 
-/** A package's `exports` under its own name, in `paths`' shape. */
+// Under the package's own name, so its imports of itself resolve as
+// `paths` do.
 export function exportsOf(dir: string): Record<string, string[]> {
   const path = findUp(dir, "package.json");
   if (!path) return {};
@@ -548,7 +538,7 @@ export function exportsOf(dir: string): Record<string, string[]> {
   return paths;
 }
 
-/** An `exports` entry's targets, in the order TypeScript tries them. */
+// compat: in the order TypeScript tries an `exports` entry's targets.
 function exportTargets(value: unknown): string[] {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.flatMap(exportTargets);
@@ -560,7 +550,7 @@ function exportTargets(value: unknown): string[] {
 const EXPORT_CONDITIONS = new Set(["types", "import", "default"]);
 const LEGACY_RESOLUTION = /^(node|node10|classic)$/i;
 
-/** An `imports` entry's target, preferring its `types` condition. */
+// compat: TypeScript prefers an `imports` entry's `types` condition.
 function importTarget(value: unknown): string | undefined {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return importTarget(value[0]);
@@ -574,10 +564,8 @@ function importTarget(value: unknown): string | undefined {
 const PROGRAM_FILE = /\.(svelte|[cm]?[jt]sx?)$/;
 const JS_FILE = /\.[cm]?jsx?$/;
 
-/**
- * Paths as TypeScript lists a folder: a folder's files before its
- * subfolders, each by name.
- */
+// compat: TypeScript lists a folder's files before its subfolders, each
+// by name.
 export function byFolder(a: string, b: string): number {
   const pa = a.split(sep);
   const pb = b.split(sep);
@@ -591,11 +579,9 @@ export function byFolder(a: string, b: string): number {
   return pa.length - pb.length;
 }
 
-/**
- * A project's files in TypeScript's order of its root files: `files`,
- * then each `include` pattern's matches in turn, as svelte-check, which
- * adds `.svelte` to the extensions, has them.
- */
+// compat: in TypeScript's order of a project's root files: `files`, then
+// each `include` pattern's matches in turn, as svelte-check, which adds
+// `.svelte` to the extensions, has them.
 export function programFiles(project: Project): string[] {
   const isExcluded = absoluteMatcher(project.exclude);
   const found = new Set<string>(project.files);
@@ -629,7 +615,7 @@ export function programFiles(project: Project): string[] {
   return [...found];
 }
 
-/** The TS and JS files a project's `include` names that pass `test`. */
+// Only what `include` names, not `files`.
 export function scriptsOf(
   project: Project,
   test: (path: string) => boolean,
@@ -655,20 +641,16 @@ export function scriptsOf(
   return [...found].sort();
 }
 
-/**
- * A path relative to `from`, `./`-prefixed when it doesn't climb, for
- * tsconfig fields.
- */
+// A path that doesn't climb gets `./`: without it, an import specifier
+// or a tsconfig's `extends` reads it as a package name.
 export function relativeTo(from: string, path: string): string {
   const rel = toPosix(relative(from, path));
   return rel.startsWith(".") || isAbsolute(rel) ? rel : `./${rel}`;
 }
 
-/**
- * svelte-check's `--ignore`: a path prefix relative to the workspace, or
- * `**` at the start (anywhere in the path) or end (a prefix); no
- * other `*`.
- */
+// compat: svelte-check's `--ignore`: a path prefix relative to the
+// workspace, or `**` at the start (anywhere in the path) or end (a
+// prefix); no other `*`.
 function ignoreMatcher(patterns: string[]): (path: string) => boolean {
   const tests = patterns.map((raw) => {
     let pattern = raw.trim();

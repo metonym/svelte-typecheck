@@ -15,11 +15,8 @@ function git(args: string[], cwd: string): string {
   return result.stdout;
 }
 
-/**
- * The files git sees changed, as absolute paths: against `HEAD`, or with
- * `since`, against where the branch left it (`git merge-base`), so a
- * branch's commits count too; untracked files included.
- */
+// With `since`, against where the branch left it (`git merge-base`), so
+// a branch's commits count too; untracked files count as changed.
 export function changedFiles(cwd: string, since?: string): string[] {
   const top = git(["rev-parse", "--show-toplevel"], cwd).trim();
   const base = since ? git(["merge-base", since, "HEAD"], cwd).trim() : "HEAD";

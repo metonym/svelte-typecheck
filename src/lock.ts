@@ -18,13 +18,17 @@ import { basename, dirname, join } from "node:path";
 
 import { codeOf, isRecord } from "./unknown.ts";
 
-/** How often a run touches its lock, to show it's still running. */
+// A run touches its lock this often, so a waiting run on another host,
+// which can't see its process, still knows it runs.
 const HEARTBEAT_MS = 5000;
-/** A lock not touched for this long is a stopped run's, wherever it ran. */
+// A lock not touched for this long is a stopped run's, wherever it ran.
+// invariant: well above HEARTBEAT_MS, so a late tick doesn't look like
+// a stop.
 const STALE_MS = 30_000;
-/** A run held this long is stuck: the next one goes ahead. */
+// A run held this long is stuck, so the next one goes ahead.
 const LONGEST_RUN_MS = 10 * 60_000;
-/** The longest wait between looks at another run's lock. */
+// The wait between looks doubles up to this, so a waiting run sees the
+// lock freed within a fifth of a second.
 const MAX_POLL_MS = 200;
 
 interface Holder {
@@ -33,20 +37,16 @@ interface Holder {
   started: number;
 }
 
-/** The locks this process holds, by path, with what each one says. */
+// With what each lock says, so exit removes only its own, never one
+// another run took over.
 const held = new Map<string, string>();
 let exitHook = false;
 
-/** The lock for `outDir`: a dot file beside it, which no glob enters. */
+// Beside `outDir`, since clearing moves the folder aside; a dot file, so
+// no glob enters it.
 export const lockPathOf = (outDir: string): string =>
   join(dirname(outDir), `.${basename(outDir)}.lock`);
 
-/**
- * Holds `outDir` for a run: waits while another run holds it, and takes
- * over a lock whose run stopped. Returns the release, which the run calls
- * when it's done, error or not. A process that exits drops its locks; one
- * killed leaves its lock, which the next run sees is a dead process's.
- */
 // One try, out of the loop so it waits on just the outcome: made, taken
 // over from a holder that's gone, held by a live one, or denied while
 // Windows deletes the last one.
@@ -73,6 +73,9 @@ async function tryLock(
   return (await takeOver(path)) ? "taken over" : "held";
 }
 
+// The run must call the release when it's done, error or not. A process
+// that exits drops its locks; one killed leaves its lock, which the next
+// run sees is a dead process's.
 export async function lockOutDir(outDir: string): Promise<() => Promise<void>> {
   const path = lockPathOf(outDir);
   await mkdir(dirname(path), { recursive: true });
@@ -115,11 +118,9 @@ export async function lockOutDir(outDir: string): Promise<() => Promise<void>> {
   };
 }
 
-/**
- * Removes the lock at `path` if its run stopped: its process is gone, it
- * wasn't touched for `STALE_MS`, or it's held past `LONGEST_RUN_MS`.
- * Whether to try for it again at once.
- */
+// Only a stopped run's lock goes: its process is gone, it wasn't touched
+// for `STALE_MS`, or it's held past `LONGEST_RUN_MS`. True when the
+// caller should try for the lock again at once.
 async function takeOver(path: string): Promise<boolean> {
   const [text, stats] = await Promise.all([
     readFile(path, "utf-8").catch(() => undefined),
@@ -136,7 +137,7 @@ async function takeOver(path: string): Promise<boolean> {
         (holder.host === hostname() && !alive(holder.pid))));
   if (!stopped) return false;
   // Moved aside, then read: another run waiting can take over first and
-  // make its own lock, which this run mustn't delete.
+  // make its own lock, which this run must not delete.
   const aside = `${path}.stale-${process.pid}-${now}`;
   try {
     await rename(path, aside);
@@ -166,7 +167,7 @@ function parse(text: string): Holder | undefined {
   }
 }
 
-/** Whether a process runs: signal 0 checks without sending anything. */
+// Signal 0 checks without sending anything.
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);

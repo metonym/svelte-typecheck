@@ -5,10 +5,8 @@ import { pathToFileURL } from "node:url";
 import type { Checker } from "./types.ts";
 import { field, stringOf, SvelteTypecheckError } from "./unknown.ts";
 
-/**
- * In the order picked when none is named: the project's own
- * TypeScript first.
- */
+// With none named, the first one found is picked, so the project's own
+// TypeScript comes first.
 export const CHECKERS: Checker[] = ["tsc", "tsgo", "tsrs", "bun"];
 
 /**
@@ -17,12 +15,10 @@ export const CHECKERS: Checker[] = ["tsc", "tsgo", "tsrs", "bun"];
  */
 type Provider = [name: string, bin: string, major?: number];
 
-/**
- * The packages that provide each checker, in the order they're looked for.
- * tsgo is TypeScript 7, under the alias svelte-check's `--tsgo` looks for
- * first (`@typescript/native@npm:typescript@7`, beside a `typescript@6`),
- * then the preview build, then the project's own `typescript` if it's 7.
- */
+// compat: tsgo is TypeScript 7, looked for in svelte-check's order: the
+// alias its `--tsgo` looks for first
+// (`@typescript/native@npm:typescript@7`, beside a `typescript@6`), then
+// the preview build, then the project's own `typescript` if it's 7.
 const PACKAGES: Record<Exclude<Checker, "bun">, Provider[]> = {
   tsc: [["typescript", "tsc"]],
   tsgo: [
@@ -48,16 +44,13 @@ interface CheckerCommand {
 }
 
 const WINDOWS_SHIM = /\.(cmd|bat)$/i;
-/** A path whose file is `bun` or `bun.exe`, with either separator. */
 const BUN_BINARY = /(^|[\\/])bun(\.exe)?$/i;
 
-/**
- * The Bun binary, when the run is on Bun under that name. A package bin
- * run with `--bun` (or `[run] bun = true`) runs on Bun under the name
- * `node`, so its `#!/usr/bin/env node` shebang finds it, and Bun under
- * that name runs as Node: `node check` looks for a script named `check`.
- * On Windows, its path is a `bun-node-*\\node.exe` copy, not `bun.exe`.
- */
+// Only Bun under its own name counts. A package bin run with `--bun` (or
+// `[run] bun = true`) runs on Bun under the name `node`, so its
+// `#!/usr/bin/env node` shebang finds it, and Bun under that name runs as
+// Node: `node check` looks for a script named `check`. On Windows, its
+// path is a `bun-node-*\\node.exe` copy, not `bun.exe`.
 export function runtimeBun(
   execPath: string,
   version: string | undefined,
@@ -65,10 +58,8 @@ export function runtimeBun(
   return version && BUN_BINARY.test(execPath) ? execPath : undefined;
 }
 
-/**
- * A command on `PATH`. On Windows, a command is `name` plus one of
- * `PATHEXT`'s extensions (`tsc.cmd`, `bun.exe`), as the shell finds it.
- */
+// compat: on Windows, a command is `name` plus one of `PATHEXT`'s
+// extensions (`tsc.cmd`, `bun.exe`), as the shell finds it.
 export function onPath(
   name: string,
   platform: NodeJS.Platform = process.platform,
@@ -90,7 +81,8 @@ export function onPath(
   return;
 }
 
-/** `node_modules/<name>`, from `cwd` up, as Node resolves a package. */
+// From `cwd` up, as Node resolves a package, so a hoisted install is
+// found too.
 function packageDir(name: string, cwd: string): string | undefined {
   for (let dir = cwd; ; dir = dirname(dir)) {
     const candidate = join(dir, "node_modules", name);
@@ -99,11 +91,8 @@ function packageDir(name: string, cwd: string): string | undefined {
   }
 }
 
-/**
- * Finds a checker: the project's installed package (hoisted or not), then
- * `PATH`. A Node launcher runs on the current runtime, so it works where
- * shebangs don't (Windows).
- */
+// The project's installed package wins over `PATH`. A Node launcher runs
+// on the current runtime, so it works where shebangs don't (Windows).
 export function checkerCommand(
   checker: Checker,
   cwd: string,
@@ -140,15 +129,13 @@ export function checkerCommand(
     : { command: found, prefix: [] };
 }
 
-/**
- * The native binary a checker's Node launcher would start, found with the
- * package's own lookup (`lib/getExePath.js`, which tsgo, TypeScript 7's
- * `tsc` and tsrs ship, with their platform packages and overrides), so a
- * run doesn't start a runtime only for it to start the binary: 15 to 35
- * ms, and under Bun, whose launcher waits on the binary, a process kept
- * for the whole check. The launcher, when there's no such lookup or it
- * fails.
- */
+// Runs the native binary the Node launcher would start, found with the
+// package's own lookup (`lib/getExePath.js`, which tsgo, TypeScript 7's
+// `tsc` and tsrs ship, with their platform packages and overrides), so a
+// run doesn't start a runtime only for it to start the binary: 15 to 35
+// ms, and under Bun, whose launcher waits on the binary, a process kept
+// for the whole check. Keeps the launcher when there's no such lookup or
+// it fails.
 export async function nativeCommand(
   command: CheckerCommand,
 ): Promise<CheckerCommand> {
@@ -179,22 +166,17 @@ export async function nativeCommand(
   }
 }
 
-/**
- * The arguments that check a project and print errors as `tsc` does.
- * `bun check` runs a package.json `check` script in its place,
- * unless `--no-script`.
- */
+// `--no-script`, since `bun check` otherwise runs a package.json `check`
+// script in its place.
 export function checkerArgs(checker: Checker, tsconfig: string): string[] {
   return checker === "bun"
     ? ["check", "--no-script", "-p", tsconfig, "--no-pretty", "--all"]
     : ["-p", tsconfig, "--pretty", "false"];
 }
 
-/**
- * The environment variables that change what the checker reports, as
- * sorted pairs: tsrs reads `TSRS_FAST` and other `TSRS_` settings. tsc
- * and tsgo read only watch-mode ones.
- */
+// Only tsrs reads settings that change what it reports (`TSRS_FAST` and
+// other `TSRS_` ones); tsc and tsgo read only watch-mode ones. Sorted, so
+// the pairs make a stable cache key.
 export function checkerEnv(
   checker: Checker,
   env: Record<string, string | undefined> = process.env,
@@ -208,11 +190,7 @@ export function checkerEnv(
     .sort(([a], [b]) => Number(a > b) - Number(a < b));
 }
 
-/**
- * Flags a user can't pass the checker, and why: each changes how it runs,
- * what it prints, or what it writes. `tsc`'s names are case-insensitive,
- * so they're kept lowercase.
- */
+// `tsc`'s names are case-insensitive, so they're kept lowercase.
 const BLOCKED: [reason: string, flags: string[]][] = [
   [
     "svelte-typecheck sets it",
@@ -265,10 +243,6 @@ const BLOCKED_BUN: [reason: string, flags: string[]][] = [
   ],
 ];
 
-/**
- * The arguments a user passes the checker, as they are, or an error
- * naming the first that would break the run.
- */
 export function forwardedArgs(checker: Checker, args: string[]): string[] {
   const blocked = checker === "bun" ? [...BLOCKED, ...BLOCKED_BUN] : BLOCKED;
   for (const arg of args) {
