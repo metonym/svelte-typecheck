@@ -1401,10 +1401,9 @@ async function typecheckIn(
       };
       let result: ReturnType<typeof emit>;
       try {
-        // On Svelte 4, svelte-check hands svelte2tsx the project's parser,
-        // whose errors it reports. On 3 it keeps its own, Svelte 5's, as
-        // svelte-ast parses.
-        if (svelteMajor === 4) parseAsLegacy(texts[i] ?? "", svelteDir);
+        // On Svelte 3 and 4, svelte-check (4.8 on) hands svelte2tsx the
+        // project's parser, whose errors it reports.
+        if (svelteMajor < 5) parseAsLegacy(texts[i] ?? "", svelteDir);
         result = emitFor(i);
       } catch (error) {
         const start = positionOf(field(error, "start"));
@@ -1555,7 +1554,7 @@ async function typecheckIn(
       nextEmitCache.entries[key] = effects;
       let result: ReturnType<typeof emit>;
       try {
-        if (svelteMajor === 4) parseAsLegacy(page.code, svelteDir);
+        if (svelteMajor < 5) parseAsLegacy(page.code, svelteDir);
         result = emitPage();
       } catch (error) {
         const start = positionOf(field(error, "start"));
