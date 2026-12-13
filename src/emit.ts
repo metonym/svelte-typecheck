@@ -825,8 +825,8 @@ export function emit(
 
   /**
    * `name(element, …extra, value)`: an action's, transition's or
-   * animation's call. An error about the element points at the `=`, or
-   * with no value at the name's last letter, as svelte-check reports it.
+   * animation's call. An error about the element points at the name,
+   * after the colon, as svelte-check reports it.
    */
   const directiveCall = (
     a: AST.UseDirective | AST.TransitionDirective | AST.AnimateDirective,
@@ -835,12 +835,7 @@ export function emit(
   ) => {
     const at = nameAt(a);
     out.copy(at, at + a.name.length);
-    const equals = a.expression
-      ? source.lastIndexOf("=", a.expression.start)
-      : at + a.name.length - 1;
-    out.from(equals, () =>
-      out.raw(`(svelteHTML.mapElementTag(${tag})${extra}`),
-    );
+    out.from(at, () => out.raw(`(svelteHTML.mapElementTag(${tag})${extra}`));
     if (a.expression) out.raw(",").copy(a.expression.start, a.expression.end);
     out.raw(")");
   };
@@ -1134,9 +1129,16 @@ export function emit(
       out.raw(",");
     }
     out.raw("} = ");
-    const last = letDirectives.at(-1)?.end ?? 0;
+    const lastLet = letDirectives.at(-1);
+    const last = lastLet?.end ?? 0;
     const after = WHITESPACE.test(source[last] ?? "") ? last : last - 1;
-    out.from(Math.min(after, slotEnd), () => out.raw(from));
+    // svelte-check 4.8 moves an error there, when it falls in a `let:`
+    // with no value, to its name after the colon: so for the default slot.
+    const at =
+      lastLet && !lastLet.expression && !slotted
+        ? nameAt(lastLet)
+        : Math.min(after, slotEnd);
+    out.from(at, () => out.raw(from));
     out.raw(";");
   };
 
