@@ -2417,13 +2417,21 @@ async function typecheckIn(
     });
   // A component that doesn't parse has its error from both passes, as in
   // svelte-check: once here, as the compiler's, which names its code.
-  const compilerErrors = new Set(
-    diagnostics.filter((d) => d.source === "svelte").map(sameErrorKey),
+  const fromCompiler = diagnostics.filter((d) => d.source === "svelte");
+  const compilerErrors = new Set(fromCompiler.map(sameErrorKey));
+  // svelte-check's two copies come from the project's own parser, so they
+  // always match; svelte-ast's can word it as another Svelte version
+  // does. Where the compiler failed the file, its copy is the one.
+  const compilerFailed = new Set(
+    fromCompiler.filter((d) => d.severity === "error").map((d) => d.file),
   );
+  const parseErrorSet = new Set(parseErrors.filter((d) => d.code === "-1"));
   const reported = diagnostics.filter(
     (d) =>
       (!errorsOnly || d.severity === "error") &&
-      (d.source === "svelte" || !compilerErrors.has(sameErrorKey(d))),
+      (d.source === "svelte" ||
+        (!compilerErrors.has(sameErrorKey(d)) &&
+          !(parseErrorSet.has(d) && compilerFailed.has(d.file)))),
   );
   // A reported file outside the listed ones comes after them.
   ordering.add(
