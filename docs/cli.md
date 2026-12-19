@@ -77,7 +77,7 @@ The rest are the checker's own:
 | `tsc` (TypeScript 6)       | `--generateTrace <dir>`, `--generateCpuProfile <file>`                                                                               |
 | `tsc` (TypeScript 7), tsgo | `--checkers <n>`, `--singleThreaded`, `--pprofDir <dir>`, `--generateTrace <dir>`                                                    |
 | tsrs                       | TypeScript 7's, and `--fast`, `--maxMemory <size>`, `--checkerCostCache <file>`, `--checkerAssignment go\|locality`, `--lazyMembers` |
-| `bun check`                | `--threads <n>`                                                                                                                      |
+| `bun check`                | `--threads <n>`, `--force` (check every file, ignoring the incremental cache; `-i` also passes, but the generated tsconfig already sets `incremental`, and `--incremental` itself is refused as svelte-typecheck's to set) |
 
 A flag that changes how the checker runs,
 what it prints or what it writes, such as `--watch`, `--pretty`,

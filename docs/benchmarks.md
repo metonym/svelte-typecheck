@@ -33,8 +33,11 @@ On carbon-components-svelte, with svelte-check's runs all cold:
 | Nothing changed                      | 0.09 s | 0.09 s | 0.14 s | 0.09 s      |
 | `--watch`, from a save to its result | n/a    | 0.68 s | 0.37 s | 0.76 s      |
 
-`bun check` has no build cache of its own,
-so it checks the whole program again after a change.
+Since Bun 1.5.0, `bun check` keeps incremental build info too:
+the generated tsconfig's `incremental` makes it keep its state in the
+output folder, as `tsbuildinfo.bun-check.tsbuildinfo`,
+so it rechecks only what a change affects.
+Its one-component-changed figure above is a whole-program check time.
 A run with nothing changed is known by each input's size
 and modification time: the components,
 the files the tsconfig includes and those it extends,
