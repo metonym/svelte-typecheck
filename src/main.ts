@@ -45,8 +45,9 @@ svelte-check's options:
   -v, --version             Show the version
 
 svelte-typecheck's own:
-  --checker <name>          tsc, tsgo, tsrs or bun (default: the project's
-                            TypeScript, then the first installed)
+  --checker <name>          tsc, tsgo, tsrs or bun (default: bun in a Bun
+                            project, else its TypeScript, then the first
+                            installed; TypeScript 6 always checks itself)
   --components <glob>       Components to check, relative to the workspace,
                             instead of the tsconfig's; repeatable
   --out-dir <dir>           Where to write the generated code (default:

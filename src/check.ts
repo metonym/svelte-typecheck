@@ -25,6 +25,8 @@ import {
   checkerCommand,
   checkerEnv,
   CHECKERS,
+  defaultChecker,
+  firstInstalled,
   forwardedArgs,
   nativeCommand,
 } from "./checker.ts";
@@ -740,7 +742,8 @@ async function typecheckIn(
 
   const checker =
     options.checker ??
-    CHECKERS.find((c) => checkerCommand(c, workspace) !== undefined);
+    // Flags for a checker that isn't named are TypeScript's own.
+    (options.checkerArgs?.length ? firstInstalled : defaultChecker)(workspace);
   // From the workspace up, so a monorepo package's own install wins over a
   // hoisted one, wherever the run starts.
   const command = checker && checkerCommand(checker, workspace);

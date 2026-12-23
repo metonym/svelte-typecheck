@@ -14,15 +14,20 @@ It runs on Node 22+ or Bun.
 + "check": "svelte-typecheck --tsconfig ./tsconfig.json"
 ```
 
-A cold run on carbon-components-svelte (1,200+ components) takes:
+A cold run on carbon-components-svelte's tests (1,021 components) takes:
 
 | Checker               | Time   | vs. svelte-check |
 | :-------------------- | :----- | :--------------- |
-| svelte-check          | 40.5 s | 1×               |
-| TypeScript 6 (`tsc`)  | 18.9 s | 2.1×             |
-| TypeScript 7 (`tsgo`) | 7.9 s  | 5.1×             |
-| tsrs                  | 3.7 s  | 11.1×            |
-| `bun check`           | 3.6 s  | 11.3×            |
+| svelte-check          | 26.2 s | 1×               |
+| TypeScript 6 (`tsc`)  | 28.6 s | 0.9×             |
+| TypeScript 7 (`tsc`)  | 4.4 s  | 6.0×             |
+| tsrs                  | 2.6 s  | 10.0×            |
+| `bun check`           | 2.4 s  | 10.8×            |
+
+A Bun project uses `bun check` by default,
+and any other its own
+TypeScript
+([which checker runs](https://github.com/metonym/svelte-typecheck/blob/master/docs/checkers.md#which-checker-runs)).
 
 The
 [benchmarks](https://github.com/metonym/svelte-typecheck/blob/master/docs/benchmarks.md)
@@ -49,7 +54,8 @@ and 2 when called wrong, such as with an unknown option.
 ## CLI
 
 ```sh
-# Check the project with the nearest tsconfig and the project's TypeScript
+# Check the project with the nearest tsconfig: with bun check in a Bun
+# project, else with its own TypeScript
 svelte-typecheck
 
 # Check with another checker

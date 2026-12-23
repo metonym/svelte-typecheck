@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -5,8 +6,6 @@ import { pathToFileURL } from "node:url";
 import type { Checker } from "./types.ts";
 import { field, stringOf, SvelteTypecheckError } from "./unknown.ts";
 
-// With none named, the first one found is picked, so the project's own
-// TypeScript comes first.
 export const CHECKERS: Checker[] = ["tsc", "tsgo", "tsrs", "bun"];
 
 /**
@@ -45,6 +44,20 @@ interface CheckerCommand {
 
 const WINDOWS_SHIM = /\.(cmd|bat)$/i;
 const BUN_BINARY = /(^|[\\/])bun(\.exe)?$/i;
+
+// compat: Bun names itself in the environment of a script or bin it
+// starts, even when Node runs it.
+export function launchingBun(
+  // eslint-disable-next-line no-restricted-properties -- set by what started the run, not a setting
+  agent: string | undefined = process.env.npm_config_user_agent,
+): string | undefined {
+  return /^bun\/(\S+)/.exec(agent ?? "")?.[1];
+}
+
+function versionOf(bun: string): string | undefined {
+  const { stdout } = spawnSync(bun, ["--version"], { encoding: "utf-8" });
+  return stdout?.trim() || undefined;
+}
 
 // Only Bun under its own name counts. A package bin run with `--bun` (or
 // `[run] bun = true`) runs on Bun under the name `node`, so its
@@ -101,7 +114,11 @@ export function checkerCommand(
     const bun =
       runtimeBun(process.execPath, process.versions.bun) ?? onPath("bun");
     return bun
-      ? { command: bun, prefix: [], version: process.versions.bun }
+      ? {
+          command: bun,
+          prefix: [],
+          version: process.versions.bun ?? launchingBun() ?? versionOf(bun),
+        }
       : undefined;
   }
   for (const [name, bin, major] of PACKAGES[checker]) {
@@ -128,6 +145,49 @@ export function checkerCommand(
     ? { command: found, prefix: [], shell: true }
     : { command: found, prefix: [] };
 }
+
+const BUN_LOCKFILES = ["bun.lock", "bun.lockb"];
+const OTHER_LOCKFILES = [
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+];
+
+// By the nearest lockfile, so a project gets one checker however its
+// command is started; by what started it only when there's none.
+export function usesBun(
+  cwd: string,
+  launched: boolean = (process.versions.bun ?? launchingBun()) !== undefined,
+): boolean {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const holds = (name: string) => existsSync(join(dir, name));
+    if (BUN_LOCKFILES.some(holds)) return true;
+    if (OTHER_LOCKFILES.some(holds)) return false;
+    if (dirname(dir) === dir) return launched;
+  }
+}
+
+// compat: `bun check` came with Bun 1.5.
+export function hasBunCheck(version: string | undefined): boolean {
+  const [major = 0, minor = 0] = (version ?? "").split(".").map(Number);
+  return major > 1 || (major === 1 && minor >= 5);
+}
+
+// The checker for a run that names none. `bun check` reports what
+// TypeScript 7 does, in the same words, in about half the time. TypeScript
+// 6 stays, since 7 words some errors differently and reads JSDoc in JS
+// more strictly.
+export function defaultChecker(cwd: string): Checker | undefined {
+  const tsc = checkerCommand("tsc", cwd);
+  if (Number.parseInt(tsc?.version ?? "") < 7) return "tsc";
+  if (usesBun(cwd) && hasBunCheck(checkerCommand("bun", cwd)?.version))
+    return "bun";
+  return firstInstalled(cwd);
+}
+
+export const firstInstalled = (cwd: string): Checker | undefined =>
+  CHECKERS.find((checker) => checkerCommand(checker, cwd) !== undefined);
 
 // Runs the native binary the Node launcher would start, found with the
 // package's own lookup (`lib/getExePath.js`, which tsgo, TypeScript 7's

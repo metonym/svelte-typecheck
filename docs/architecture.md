@@ -43,16 +43,16 @@
 
 ## What makes it fast
 
-| Choice                                                                                                                                                                                | Effect on carbon-components-svelte (1,276 components) |
+| Choice                                                                                                                                                                                | Effect on carbon-components-svelte |
 | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------- |
-| One batch run of a command-line checker, where svelte-check asks TypeScript's language service file by file                                                                           | 18.9 s against 40.5 s, on the same TypeScript 6       |
-| Native checkers (TypeScript 7, tsrs, `bun check`) on every core                                                                                                                       | 3.6 s with `bun check`, 11× faster                    |
+| One batch run of a command-line checker, where svelte-check asks TypeScript's language service file by file                                                                           | Any checker can do the work, a native one included |
+| Native checkers (TypeScript 7, tsrs, `bun check`) on every core                                                                                                                       | 2.4 s with `bun check`, against svelte-check's 26.2 s |
 | svelte-ast, a one-pass parser, instead of svelte2tsx and its source maps                                                                                                              | Every component parsed and generated in about 0.4 s   |
 | Svelte's compiler alongside the checker, not after it, from as soon as the components are found                                                                                       | The slower of the two sets the time, not their sum    |
 | Svelte's `preprocess` only for a component a preprocessor reads                                                                                                                       | 160 to 200 ms less compiling, with `vite-preprocess`  |
 | The program's order worked out while the checker runs                                                                                                                                 | 95 to 180 ms off the end of each run                  |
 | No generated code that can't report anything: an attribute-less element's call, unread names, unused `$$props`                                                                        | 10% less generated code, 1 to 4% less checker work    |
-| Only what changed: components regenerated and recompiled, without loading the config when no preprocessor reads them, the checker's build cache, the last result when nothing changed | 0.72 s after one change (tsrs), 0.09 s with none      |
+| Only what changed: components regenerated and recompiled, without loading the config when no preprocessor reads them, the checker's build cache, the last result when nothing changed | 0.62 s after one change (`bun check`), 0.10 s with none |
 
 ## The generated code
 

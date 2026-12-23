@@ -27,8 +27,10 @@ export interface TypecheckOptions {
    */
   config?: string | undefined;
   /**
-   * Default: the project's own TypeScript (`tsc`; native in TypeScript 7),
-   * then the first of `tsgo`, `tsrs` and `bun` that's installed.
+   * Default: in a Bun project with Bun 1.5 or later, `bun`, unless its
+   * TypeScript is 6 or earlier; else the project's own TypeScript (`tsc`;
+   * native in TypeScript 7), then the first of `tsgo`, `tsrs` and `bun`
+   * that's installed.
    */
   checker?: Checker | undefined;
   /**

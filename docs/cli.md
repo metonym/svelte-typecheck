@@ -40,7 +40,7 @@ or each as its own argument.
 
 | Its own               |                                                                                                                                                                |
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--checker <name>`    | `tsc` (default: your `typescript`), `tsgo`, `tsrs` or `bun`                                                                                                    |
+| `--checker <name>`    | `tsc`, `tsgo`, `tsrs` or `bun`; for the default, see [Which checker runs](checkers.md#which-checker-runs) |
 | `--components <glob>` | Components to check, relative to the workspace, instead of the tsconfig's; repeatable                                                                          |
 | `--out-dir <dir>`     | Where the generated code goes (default: `node_modules/.cache/svelte-typecheck/<workspace>`)                                                                    |
 | `--no-declarations`   | Type component imports only by their own `.svelte.d.ts`, never the generated code                                                                              |
