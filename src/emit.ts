@@ -53,6 +53,9 @@ const LEGACY_NAMES: [RegExp, string][] = [
   [/\$\$slots(?![\w$])/, "let $$slots = $$check.any(0);"],
 ];
 
+const RUNES = new Set(
+  "$state $derived $props $bindable $effect $inspect $host".split(" "),
+);
 const TYPING_INTERFACES = new Set(["$$Props", "$$Events", "$$Slots"]);
 // compat: svelte2tsx passes these as numbers when their text is numeric.
 const NUMBER_ATTRIBUTES = new Set(
@@ -724,6 +727,14 @@ export function emit(
 
   // --- Stores: `$name` is declared right after `name`, or at the start.
 
+  // compat: in Svelte 5's `<script module>`, a rune's name is the rune even
+  // when the instance script has a variable that `$name` could subscribe to.
+  const isModuleRune = ({ name, start }: { name: string; start: number }) =>
+    svelte >= 5 &&
+    RUNES.has(name) &&
+    module != null &&
+    module.start <= start &&
+    start < module.end;
   const storeAfter = new Map<number, string[]>();
   const storeAtStart: string[] = [];
   const seenStores = new Set<string>();
@@ -731,7 +742,7 @@ export function emit(
   for (const scope of [scopes.instance, scopes.module])
     for (const b of scope?.declarations?.values() ?? [])
       for (const r of b.references) {
-        if (!r.store) continue;
+        if (!r.store || isModuleRune(r.node)) continue;
         storeUses.set(b.name, [...(storeUses.get(b.name) ?? []), r.node.start]);
         if (seenStores.has(b.name)) continue;
         seenStores.add(b.name);
