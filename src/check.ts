@@ -1983,8 +1983,9 @@ async function typecheckIn(
           !outputs.get(resolve(cwd, d.file))?.kit &&
           !outputs.get(resolve(cwd, d.file))?.userSyntax,
       );
-  // `bun check` stops on an option's error too, which is the project's.
-  if (syntax.length > 0 || (STOPPED.test(text) && !raw.some(onOptions)))
+  // `bun check` stops on the project's own errors too, a bad option or a
+  // file that doesn't parse, and prints them.
+  if (syntax.length > 0 || (STOPPED.test(text) && raw.length === 0))
     throw new EmitError(
       `Generated code has syntax errors:\n${syntax
         .slice(0, 20)
