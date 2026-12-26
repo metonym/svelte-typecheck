@@ -288,6 +288,9 @@ function run(
       ? spawn(quote(command), args.map(quote), { cwd, env, shell: true })
       : spawn(command, args, { cwd, env });
     let output = "";
+    // Else a character split between two chunks is lost.
+    child.stdout.setEncoding("utf-8");
+    child.stderr.setEncoding("utf-8");
     child.stdout.on("data", (chunk) => {
       output += chunk;
     });
