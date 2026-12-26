@@ -75,12 +75,20 @@ async function check(values: Values, rest: string[]): Promise<0 | 1> {
   const baselines = baselinePath ? await import("./baseline.ts") : undefined;
   let baseline: Baseline | undefined;
   if (baselinePath && !values["update-baseline"]) {
+    let text: string;
     try {
-      // eslint-disable-next-line typescript/consistent-type-assertions -- a baseline is this tool's own output, from --update-baseline
-      baseline = JSON.parse(readFileSync(baselinePath, "utf-8")) as Baseline;
+      text = readFileSync(baselinePath, "utf-8");
     } catch {
       throw new UsageError(
         `no baseline at ${baselinePath}: write one with --update-baseline`,
+      );
+    }
+    try {
+      // eslint-disable-next-line typescript/consistent-type-assertions -- a baseline is this tool's own output, from --update-baseline
+      baseline = JSON.parse(text) as Baseline;
+    } catch (error) {
+      throw new UsageError(
+        `the baseline at ${baselinePath} isn't valid JSON: ${errorOf(error).message}`,
       );
     }
   }
