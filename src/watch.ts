@@ -23,6 +23,7 @@ export function watch(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
   let again = false;
+  let stopped = false;
   // With `pages`, their extensions, as the last run read them, since only
   // a run loads the config.
   let pageExtensions: string[] = [];
@@ -36,12 +37,12 @@ export function watch(
     try {
       const result = await typecheck(run);
       pageExtensions = result.pageExtensions ?? [];
-      onResult(result);
+      if (!stopped) onResult(result);
     } catch (error) {
-      onResult(errorOf(error));
+      if (!stopped) onResult(errorOf(error));
     }
     running = false;
-    if (again) {
+    if (again && !stopped) {
       again = false;
       await check();
     }
@@ -70,6 +71,7 @@ export function watch(
   );
   void check();
   return () => {
+    stopped = true;
     clearTimeout(timer);
     watcher.close();
   };
