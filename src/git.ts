@@ -3,8 +3,6 @@ import { join } from "node:path";
 
 import { SvelteTypecheckError } from "./unknown.ts";
 
-const LINE_BREAK = /\r?\n/;
-
 function git(args: string[], cwd: string): string {
   const result = spawnSync("git", args, { cwd, encoding: "utf-8" });
   if (result.status !== 0)
@@ -20,11 +18,10 @@ function git(args: string[], cwd: string): string {
 export function changedFiles(cwd: string, since?: string): string[] {
   const top = git(["rev-parse", "--show-toplevel"], cwd).trim();
   const base = since ? git(["merge-base", since, "HEAD"], cwd).trim() : "HEAD";
-  const lines = [
-    ...git(["diff", "--name-only", base], cwd).split(LINE_BREAK),
-    ...git(["ls-files", "--others", "--exclude-standard"], top).split(
-      LINE_BREAK,
-    ),
-  ];
-  return [...new Set(lines.filter(Boolean).map((line) => join(top, line)))];
+  // `-z`: git quotes a name with a non-ASCII character otherwise.
+  const names = [
+    git(["diff", "--name-only", "-z", base], cwd),
+    git(["ls-files", "--others", "--exclude-standard", "-z"], top),
+  ].flatMap((output) => output.split("\0").filter(Boolean));
+  return [...new Set(names.map((name) => join(top, name)))];
 }
