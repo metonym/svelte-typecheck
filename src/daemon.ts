@@ -116,6 +116,8 @@ function request(
     const connection = connect(socket);
     let buffer = "";
     let finished = false;
+    // Else a character split between two chunks is lost.
+    connection.setEncoding("utf-8");
     connection.on("error", fail);
     connection.on("connect", () =>
       connection.write(`${JSON.stringify(message)}\n`),
@@ -352,6 +354,7 @@ export async function serveDaemon(
 
   const server = createServer((connection) => {
     let buffer = "";
+    connection.setEncoding("utf-8");
     connection.on("data", (chunk) => {
       buffer += chunk;
       const at = buffer.indexOf("\n");
