@@ -13,11 +13,10 @@ import {
 import { glob, matcher } from "./glob.ts";
 import { field, isRecord, SvelteTypecheckError } from "./unknown.ts";
 
-const LINE_COMMENT = /\/\/[^\n]*/g;
-const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
-const TRAILING_COMMA = /,(\s*[}\]])/g;
-const STRING = /"(?:[^"\\]|\\.)*"/g;
-const PLACEHOLDER = /"\0(\d+)"/g;
+// A string matches first, so a comment or comma inside one stays.
+const COMMENT = /("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+const TRAILING_COMMA = /("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g;
+const BOM = /^\uFEFF/;
 const WILDCARD = /[*?{]/;
 // Either separator ends the last segment, so `D:\\a\\.tmp\\b` has
 // no extension.
@@ -32,17 +31,13 @@ const CONFIG_DIR = /^\$\{configDir\}/i;
 // since `${configDir}` would resolve from the generated one's folder.
 const CONFIG_DIR_OPTIONS = ["baseUrl", "rootDir", "typeRoots"] as const;
 
-// compat: a tsconfig allows comments and trailing commas, so
-// `JSON.parse` alone can't read one.
+// compat: a tsconfig allows comments, trailing commas and a byte order
+// mark, so `JSON.parse` alone can't read one.
 function parseJsonc(text: string): unknown {
-  const strings: string[] = [];
-  const stripped = text
-    .replace(STRING, (s) => `"\0${strings.push(s) - 1}"`)
-    .replace(LINE_COMMENT, "")
-    .replace(BLOCK_COMMENT, "")
-    .replace(TRAILING_COMMA, "$1")
-    .replaceAll(PLACEHOLDER, (_, i: string) => strings[Number(i)] ?? "");
-  return JSON.parse(stripped);
+  const kept = (_: string, string?: string) => string ?? " ";
+  return JSON.parse(
+    text.replace(BOM, "").replace(COMMENT, kept).replace(TRAILING_COMMA, kept),
+  );
 }
 
 interface RawConfig {
