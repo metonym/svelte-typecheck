@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   basename,
@@ -121,9 +121,7 @@ function readInputs(
   const bases =
     typeof config.extends === "string" ? [config.extends] : config.extends;
   for (const base of bases ?? []) {
-    const basePath = base.startsWith(".")
-      ? resolve(dir, base)
-      : createRequire(path).resolve(base);
+    const basePath = extendedPath(path, base);
     const baseInputs = readInputs(basePath, read, configDir);
     // compat: rebased as TypeScript rewrites them, from the base's folder
     // to this one's.
@@ -200,12 +198,41 @@ function defined(inputs: Loose<Inputs>): Inputs {
   );
 }
 
+const fileExists = (path: string) =>
+  statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+
 function findUp(from: string, name: string): string | undefined {
   for (let dir = from; ; dir = dirname(dir)) {
     const path = join(dir, name);
-    if (existsSync(path)) return path;
+    if (fileExists(path)) return path;
     if (dirname(dir) === dir) return;
   }
+}
+
+// compat: as TypeScript finds what a tsconfig `extends`: a path or a
+// package's file, `.json` optional, or the tsconfig in a package, which
+// its package.json's `tsconfig` can name.
+function extendedPath(tsconfig: string, base: string): string {
+  const dir = dirname(tsconfig);
+  if (base.startsWith(".") || isAbsolute(base)) {
+    const path = resolve(dir, base);
+    return (
+      [path, `${path}.json`, join(path, "tsconfig.json")].find(fileExists) ??
+      path
+    );
+  }
+  const name = join("node_modules", base);
+  const manifest = findUp(dir, join(name, "package.json"));
+  const named =
+    manifest && field(JSON.parse(readFileSync(manifest, "utf-8")), "tsconfig");
+  const inPackage = typeof named === "string" ? named : "tsconfig.json";
+  return (
+    findUp(dir, name) ??
+    findUp(dir, `${name}.json`) ??
+    findUp(dir, join(name, inPackage)) ??
+    // What the package's `exports` maps it to.
+    createRequire(tsconfig).resolve(base)
+  );
 }
 
 // compat: the nearer of tsconfig.json and jsconfig.json, from `dir` up,
