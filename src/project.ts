@@ -17,7 +17,10 @@ import { field, isRecord, SvelteTypecheckError } from "./unknown.ts";
 const COMMENT = /("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 const TRAILING_COMMA = /("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g;
 const BOM = /^\uFEFF/;
-const WILDCARD = /[*?{]/;
+// compat: a brace or comma in a tsconfig's `include` or `exclude`, or in
+// its folder's path, matches itself.
+const WILDCARD = /[*?]/;
+const TSCONFIG_GLOB = { braces: false };
 // Either separator ends the last segment, so `D:\\a\\.tmp\\b` has
 // no extension.
 const HAS_EXTENSION = /\.[^/\\]+$/;
@@ -262,7 +265,8 @@ function includedFiles(
       continue;
     }
     if (!existsSync(base)) continue;
-    for (const rel of glob(base, [rest])) found.add(join(base, rel));
+    for (const rel of glob(base, [rest], TSCONFIG_GLOB))
+      found.add(join(base, rel));
   }
   return [...found].sort();
 }
@@ -274,7 +278,10 @@ function absoluteMatcher(patterns: string[]): (path: string) => boolean {
     const posix = toPosix(p);
     return WILDCARD.test(posix) ? [posix] : [posix, `${posix}/**`];
   });
-  const matches = matcher(globs.map((g) => g.replace(/^\//, "")));
+  const matches = matcher(
+    globs.map((g) => g.replace(/^\//, "")),
+    TSCONFIG_GLOB,
+  );
   return (path) => matches(toPosix(path).replace(/^\//, ""));
 }
 
@@ -596,7 +603,7 @@ export function programFiles(project: Project): string[] {
       continue;
     }
     if (!existsSync(base)) continue;
-    const matched = glob(base, [rest])
+    const matched = glob(base, [rest], TSCONFIG_GLOB)
       .map((rel) => join(base, rel))
       .filter(
         (path) =>
@@ -628,7 +635,7 @@ export function scriptsOf(
       continue;
     }
     if (!existsSync(base)) continue;
-    for (const rel of glob(base, [rest])) {
+    for (const rel of glob(base, [rest], TSCONFIG_GLOB)) {
       const path = join(base, rel);
       if (test(path) && !isExcluded(path)) found.add(path);
     }
