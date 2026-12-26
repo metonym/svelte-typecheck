@@ -153,6 +153,7 @@ const OTHER_LOCKFILES = [
   "pnpm-lock.yaml",
   "yarn.lock",
 ];
+export const LOCKFILES: string[] = [...BUN_LOCKFILES, ...OTHER_LOCKFILES];
 
 // By the nearest lockfile, so a project gets one checker however its
 // command is started; by what started it only when there's none.

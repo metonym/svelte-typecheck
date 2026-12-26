@@ -28,6 +28,7 @@ import {
   defaultChecker,
   firstInstalled,
   forwardedArgs,
+  LOCKFILES,
   nativeCommand,
 } from "./checker.ts";
 import {
@@ -2817,14 +2818,7 @@ async function clearOutDir(
   };
 }
 
-const PACKAGE_FILES = [
-  "package.json",
-  "bun.lock",
-  "bun.lockb",
-  "package-lock.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-];
+const PACKAGE_FILES = ["package.json", ...LOCKFILES];
 
 // The manifests and lockfiles from `dir` up, since a change of
 // dependencies touches one of them.

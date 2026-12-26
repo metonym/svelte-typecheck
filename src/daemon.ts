@@ -21,6 +21,7 @@ import { connect, createServer, type Socket } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import { LOCKFILES } from "./checker.ts";
 import { configFingerprint } from "./config.ts";
 import { DAEMON_ENV, SERVE } from "./main.ts";
 import { codeOf, ownWrite } from "./unknown.ts";
@@ -30,13 +31,6 @@ const IDLE = "SVELTE_TYPECHECK_DAEMON_IDLE";
 const DIR = "SVELTE_TYPECHECK_DAEMON_DIR";
 const DEFAULT_IDLE_SECONDS = 600;
 const START_MS = 10_000;
-const LOCKFILES = [
-  "bun.lock",
-  "bun.lockb",
-  "package-lock.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-];
 
 interface Terminal {
   isTTY: boolean;
