@@ -390,7 +390,8 @@ export async function serveDaemon(
       exit("stopped");
       return;
     }
-    resetIdle();
+    // Counted from the run's end: a long one isn't idle.
+    clearTimeout(idle);
     const argv = message.run;
     const scope = JSON.stringify(
       ["--workspace", "--config", "--svelte"].map((n) => optionOf(argv, n)),
@@ -410,6 +411,7 @@ export async function serveDaemon(
     note(`ran ${JSON.stringify(argv)}: exit ${code} in ${lastRun - at} ms`);
     reply({ exit: code });
     connection.end();
+    resetIdle();
   };
 
   process.on("uncaughtException", (error) => {
