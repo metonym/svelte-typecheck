@@ -98,8 +98,8 @@ What svelte-typecheck does that svelte-check doesn't:
 - **Svelte 3's element types** are Svelte 4's,
   read from the project's `svelte/elements`,
   without svelte2tsx's deprecated `svelte.JSX` namespace:
-  a project that augments or references `svelte.JSX` should move to
-  `svelteHTML` or `svelte/elements`.
+  if your project augments or references `svelte.JSX`,
+  move it to `svelteHTML` or `svelte/elements`.
   An ARIA attribute's type prints as `Booleanish`
   where svelte-check spells out `boolean | "true" | "false"`.
 - **Slot content for a Svelte 5 component without a `children` prop** is
