@@ -364,11 +364,12 @@ const JS_EXTENSION = /\.([cm]?)js(x?)$/;
 // compat: TypeScript's program order: roots as it lists a folder (files
 // before subfolders, by name), each after the files it imports: its
 // static imports, then its `import()`s and import types, as TypeScript
-// collects them. Roots can be added later, after those visited, as more
-// files turn up.
+// collects them. It doesn't follow an import of an untyped module. Roots
+// can be added later, after those visited, as more files turn up.
 function programOrder(
   specifiersOf: (path: string) => string[],
   resolveImport: (from: string, specifier: string) => string | undefined,
+  untyped: ReadonlySet<string>,
 ) {
   const order = new Map<string, number>();
   const imports = new Map<string, Set<string>>();
@@ -380,7 +381,7 @@ function programOrder(
       const target = resolveImport(path, specifier);
       if (!target) continue;
       imports.set(path, (imports.get(path) ?? new Set()).add(target));
-      visit(target);
+      if (!untyped.has(target)) visit(target);
     }
     order.set(path, next++);
   };
@@ -1106,17 +1107,17 @@ async function typecheckIn(
   const under = (path: string, dir: string) => path.startsWith(`${dir}${sep}`);
   const tsconfig = join(outDir, "tsconfig.json");
   // compat: without `allowJs`, a JS component is an untyped JS module to
-  // its importers, as svelte-check has it: each import of one
-  // from TypeScript.
+  // its importers, as svelte-check has it.
+  const untyped = new Set(
+    project.tsconfig && !project.allowJs
+      ? files.filter(
+          (path, i) =>
+            !TS_SCRIPT.test(texts[i] ?? "") && !existsSync(`${path}.d.ts`),
+        )
+      : [],
+  );
   const untypedImports = await (async () => {
-    if (!(sources.has("js") && project.tsconfig && !project.allowJs)) return [];
-    const untyped = new Set(
-      files.filter(
-        (path, i) =>
-          !TS_SCRIPT.test(texts[i] ?? "") && !existsSync(`${path}.d.ts`),
-      ),
-    );
-    if (untyped.size === 0) return [];
+    if (!sources.has("js") || untyped.size === 0) return [];
     const resolvePath = importResolver(
       [root, ...project.rootDirs],
       project.paths,
@@ -1872,6 +1873,7 @@ async function typecheckIn(
       );
     },
     importResolver([root, ...project.rootDirs], project.paths),
+    untyped,
   );
   // Every file TypeScript lists, in its order, not only those with errors:
   // an error-free `index.ts` that imports components puts them in its
