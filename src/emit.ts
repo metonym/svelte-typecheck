@@ -1239,6 +1239,8 @@ export function emit(
       case "DebugTag":
       case "ConstTag":
         return;
+      case "DeclarationTag":
+        return out.copy(node.declaration.start, node.declaration.end).raw(";");
       case "ExpressionTag":
       case "HtmlTag":
         return expression(node.expression).raw(";");
@@ -1383,10 +1385,15 @@ export function emit(
     }
   };
 
-  // Only a root snippet that reads no instance binding, nor such a
-  // snippet, can go to the top level, since there it can't read the
-  // instance's names.
+  // Only a root snippet that reads no instance binding, no root
+  // `{let}` or `{const}` tag, nor such a snippet, can go to the top level,
+  // since there it can't read the instance's names.
   function hoistable(snippets: AST.SnippetBlock[]): Set<AST.SnippetBlock> {
+    const tags = new Set<AST.SvelteNode>(
+      ast.fragment.nodes.flatMap((n) =>
+        n.type === "DeclarationTag" ? n.declaration.declarations : [],
+      ),
+    );
     const names = new Set(snippets.map((s) => s.expression.name));
     const reads = new Map<
       AST.SnippetBlock,
@@ -1406,6 +1413,10 @@ export function emit(
           if (!name) return;
           const b =
             node.type === "Identifier" ? scopes.bindingOf(node) : undefined;
+          if (b && tags.has(b.declaration)) {
+            read.instance = true;
+            return;
+          }
           if (b && b.scope !== scopes.instance && b.scope !== scopes.module)
             return;
           if (b?.scope === scopes.instance || scopes.instance?.get(name))

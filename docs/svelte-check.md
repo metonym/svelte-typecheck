@@ -89,6 +89,11 @@ What svelte-typecheck does that svelte-check doesn't:
   lines: svelte-check reports a false "Duplicate identifier 'Props'",
   as svelte2tsx declares its own `Props` from the same comment.
   Here it passes.
+- **A top-level snippet that reads a top-level `{let}`
+  or `{const}` tag's variable**, in a component with a
+  `<script module>`: svelte-check reports a false "Cannot find name",
+  as svelte2tsx moves the snippet out of the variable's scope.
+  Here it passes.
   In two blocks, both pass.
 - **Svelte 5 with TS-only syntax and no preprocessors**,
   such as an `enum` or a constructor's `private` parameter:
